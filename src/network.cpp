@@ -134,6 +134,20 @@ void startCalibrationWebServer() {
       html += "<a class='btn' href='/remote'>Remote Control</a>";
     html += "<a class='btn' href='/calibration'>ADC Calibration</a>";
     html += "<a class='btn' href='/provision'>Provisioning</a>";
+    // WiFi link diagnostics -- lets power-save state and signal be checked
+    // from a browser, without a serial console.
+    html += "<p style='color:#ccc;font-size:13px'>WiFi power save: ";
+    html += WiFiConnect::PowerSaveModeName();
+    html += " (corrections since boot: ";
+    html += String((unsigned)WiFiConnect::PowerSaveCorrections());
+    html += ")";
+    if (WiFi.status() == WL_CONNECTED) {
+      html += "<br>RSSI: " + String(WiFi.RSSI()) + " dBm, channel " +
+              String(WiFi.channel()) + ", IP " + WiFi.localIP().toString();
+    } else {
+      html += "<br>Not connected to an external network";
+    }
+    html += "</p>";
     html += "</body></html>";
     request->send(200, "text/html; charset=utf-8", html);
   });
@@ -199,6 +213,9 @@ void NetWork::reset_channels() {
 
 int NetWork::begin() {
   esp_log_level_set("wifi", ESP_LOG_ERROR); // Or ESP_LOG_NONE
+  // Before anything starts the STA: modem sleep must never be active (see
+  // WiFiConnect.h). Installs the event-based re-apply too.
+  WiFiConnect::EnforceNoModemSleep();
   WiFi.disconnect();
   networkpreferences.begin("credentials", false);
   LookForExternalWiFi = networkpreferences.getBool("TryGlobalWiFi", false);

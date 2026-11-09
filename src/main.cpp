@@ -36,6 +36,7 @@
 #include "AppSettings.h"
 #include "WebRemoteHandler.h"
 #include "WifiSetupMode.h"
+#include "WiFiConnect.h"
 #include "driver/adc.h"
 #include "esp_clk.h"
 #include "esp_log.h"
@@ -272,6 +273,12 @@ void loop() {
     }
   */
   vTaskDelay(1 / portTICK_PERIOD_MS);
+  // Layer 3 of "WiFi modem sleep: never" (see WiFiConnect.h).
+  static uint32_t s_LastPsCheckMs = 0;
+  if (millis() - s_LastPsCheckMs >= 5000) {
+    s_LastPsCheckMs = millis();
+    WiFiConnect::EnforceNoModemSleep();
+  }
   if (!bIsRepeater) {
     MyFPA422Handler->WifiPeriodicalUpdate();
     esp_task_wdt_reset();

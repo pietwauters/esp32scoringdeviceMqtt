@@ -214,6 +214,14 @@ void AtlasAsyncMqttClient::subscribe(const char *topic, int qos) {
   esp_mqtt_client_subscribe(client, topic, qos);
 }
 
+void AtlasAsyncMqttClient::unsubscribe(const char *topic) {
+  // Not connected: nothing to undo -- clean session (the default here)
+  // already dropped every subscription along with the old connection.
+  if (!client || !isConnected())
+    return;
+  esp_mqtt_client_unsubscribe(client, topic);
+}
+
 esp_err_t
 AtlasAsyncMqttClient::mqttEventHandlerCb(esp_mqtt_event_handle_t event) {
   auto *instance = static_cast<AtlasAsyncMqttClient *>(event->user_context);

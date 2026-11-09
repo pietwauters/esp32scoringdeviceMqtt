@@ -42,6 +42,21 @@ static bool s_bBootRecoveryActive =
     false; // true during the 1000ms recovery window
 static uint32_t s_BootRecoveryStartMs = 0; // millis() when the window opened
 
+// Own retained topics read back during the boot recovery window. One list
+// for both the subscribe (window opens) and the unsubscribe (window closes)
+// so the two can never drift apart. Staying subscribed after recovery made
+// the broker echo every apparatus publish straight back to the device --
+// extra downlink traffic plus a PUBACK for each QoS 1 echo, on exactly the
+// WiFi path that was losing packets (2026-11-09).
+struct BootRecoveryTopic {
+  const char *suffix;
+  int qos;
+};
+static const BootRecoveryTopic kBootRecoveryTopics[] = {
+    {"score", 1}, {"lights", 1},  {"state", 1},  {"clock", 0},
+    {"uw2f", 1},  {"fencers", 1}, {"match", 1},
+};
+
 // ── Constructor / Destructor ────────────────────────────────────────────────
 
 Opp2Handler::Opp2Handler()
@@ -1682,27 +1697,11 @@ void Opp2Handler::CheckConnection() {
       s_bBootRecoveryActive = true;
       s_BootRecoveryStartMs = millis();
       char topicBuf[80];
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/score",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/lights",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/state",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/clock",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 0);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/uw2f",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/fencers",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
-      snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/match",
-               m_State.piste_id);
-      mqttClient.subscribe(topicBuf, 1);
+      for (const BootRecoveryTopic &t : kBootRecoveryTopics) {
+        snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/%s",
+                 m_State.piste_id, t.suffix);
+        mqttClient.subscribe(topicBuf, t.qos);
+      }
       ESP_LOGI(OPP2_TAG, "[OPP2] Boot recovery: subscribed to retained "
                          "apparatus topics, holding 1000ms");
     } else {
@@ -1738,6 +1737,20 @@ void Opp2Handler::CheckConnection() {
   if (s_bBootRecoveryActive && (millis() - s_BootRecoveryStartMs >= 1000)) {
     s_bBootRecoveryActive = false;
     s_bFirstConnect = false;
+
+    // Recovery is done -- stop receiving our own publishes back. Retained
+    // messages are delivered right after SUBACK, well inside the 1000 ms
+    // window; anything arriving later is dropped by OnMqttMessageStatic()
+    // anyway. If the link dropped meanwhile, unsubscribe() is a no-op and
+    // the clean-session reconnect never re-adds these.
+    {
+      char topicBuf[80];
+      for (const BootRecoveryTopic &t : kBootRecoveryTopics) {
+        snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/apparatus/%s",
+                 m_State.piste_id, t.suffix);
+        mqttClient.unsubscribe(topicBuf);
+      }
+    }
 
     // Snapshot everything needed for the log line + FSM sync under the
     // mutex, then act on the snapshot below (avoids ~15 individual

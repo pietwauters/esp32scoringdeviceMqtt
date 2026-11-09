@@ -53,6 +53,7 @@ public:
                      const std::string &payload);
 
   void subscribe(const char *topic, int qos = 0);
+  void unsubscribe(const char *topic);
 
   void disconnect();
   void reconnectWithNewSettings();
