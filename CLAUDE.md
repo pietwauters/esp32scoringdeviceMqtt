@@ -119,7 +119,8 @@ DISP is installed or ignored, and what state field INFO messages report.
   - **P** (Pause): between periods or medical break; timer typically running
   - **E** (Ending): match finished; waiting for ACK (→W) or NAK (→H)
 Bout state transitions are caused by exactly two things:
-- Physical button presses: BEGIN (W→H), END (Active→E)
+- Physical button presses: BEGIN (W→H), END (H→E only — ignored in W/F/P;
+  pressing END again in E resends END. Decided by the user 2026-12-10.)
 - ACK/NAK reception from CMS — the only protocol-driven transitions:
   ACK E→W, NAK E→H (docs/level2.md §13; decided by the user 2026-12-10,
   issues #3/#10). Both are ignored unless the state is E. NAK returns to H so

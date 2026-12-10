@@ -537,8 +537,8 @@ Indicates the current operational state of the scoring apparatus. Published on e
 | Value | Meaning |
 |-------|---------|
 | `"F"` | Fencing — stopwatch running |
-| `"H"` | Halt — stopwatch stopped, bout in progress |
-| `"P"` | Pause — between periods |
+| `"H"` | Halt — stopwatch stopped, bout in progress (outside a break) |
+| `"P"` | Pause — between periods (break); stopwatch running or stopped |
 | `"W"` | Waiting — no active bout |
 | `"E"` | Ending — awaiting ACK from software |
 
@@ -551,11 +551,14 @@ The following transitions are the only valid ones. An apparatus MUST NOT publish
 | `W` | BEGIN button | `H` |
 | `H` | Timer started | `F` |
 | `F` | Timer stopped | `H` |
-| `H` / `F` / `P` | END button | `E` |
+| `F` / `H` | Period ends, break follows | `P` |
+| `P` | Stopwatch stopped or started during the break | `P` (unchanged) |
+| `P` | Break over | `H` |
+| `H` | END button | `E` |
 | `E` | ACK received from software | `W` |
 | `E` | NAK received from software | `H` |
 
-**END from W is not a valid transition.** The END button MUST be ignored if the apparatus is in W state. A bout that was interrupted by a reboot is recovered by the referee pressing BEGIN (W→H) followed immediately by END (H→E), which is the normal H→E path requiring no special handling by the CMS.
+**END is only valid from H.** The END button MUST be ignored in W, F and P: the referee stops the stopwatch first, so the stopwatch is always stopped in E, and an accidental END during fencing or a break never reaches the software. Pause is defined by the break between periods, not by the stopwatch. A bout that was interrupted by a reboot is recovered by the referee pressing BEGIN (W→H) followed immediately by END (H→E), which is the normal H→E path requiring no special handling by the CMS.
 
 NAK returns the apparatus to H (not the state it was in before E), because the timer is stopped and the referee must resolve the disputed result before the match can continue.
 
@@ -566,6 +569,7 @@ EFP1.1 does not specify what an apparatus does when it receives a NAK. OPP2 make
 **Apparatus behaviour**
 
 - `ACK` and `NAK` are only valid in state E. In any other state the apparatus MUST ignore them: no state change and no reply. This makes late or duplicate messages harmless.
+- The apparatus MUST NOT start the stopwatch while in E. Score, cards and other corrections remain possible.
 - On `NAK` in state E, the apparatus MUST go to H and publish `state` `"H"`. Score, cards, clock and all other data stay as they are; the timer stays stopped. The apparatus MUST NOT resend `END` by itself.
 - From H the referee either corrects the result and presses END again (H→E, a new `END` command), or continues the bout (H→F when the timer starts).
 - On `ACK` in state E, the apparatus MUST go to W and publish `state` `"W"`.
@@ -1123,7 +1127,7 @@ A formal security specification will be added in a future revision.
 
 **Blade contact semantics.** The blade_contact message currently treats contact as a stateful on/off event. An alternative treats it as a momentary event — a single publish with no corresponding off message. The choice affects whether blade_contact should eventually become a retained message. This will be resolved based on feedback from video referee application developers.
 
-**ACK/NAK state machine.** ~~Not yet specified.~~ Resolved: the full state machine is defined in Section 13. ACK transitions E→W; NAK transitions E→H. END is only valid from H, F, or P — W→E is explicitly forbidden.
+**ACK/NAK state machine.** ~~Not yet specified.~~ Resolved: the full state machine is defined in Section 13. ACK transitions E→W; NAK transitions E→H. END is only valid from H (ignored in W, F and P); see Section 13 for ACK/NAK handling.
 
 **JSON Schema.** A machine-readable JSON Schema for all message types is planned as a separate document at `schemas/opp2/` in the OpenPiste repository. Not yet published.
 

@@ -972,10 +972,17 @@ void Opp2Handler::ProcessUIEvents(uint32_t event) {
       ESP_LOGW(OPP2_TAG, "[MUTEX] UI_INPUT_CYRANO_END read timeout");
       break;
     }
-    if (currentState == OPP2::ApparatusState::WAITING) {
-      // W→E is not a valid transition (spec §13). After a reboot the referee
-      // must press BEGIN first (W→H), then END (H→E).
-      ESP_LOGW(OPP2_TAG, "[UI] END ignored in W state — press BEGIN first");
+    if (currentState != OPP2::ApparatusState::HALT &&
+        currentState != OPP2::ApparatusState::ENDING) {
+      // END is only accepted in H (spec §13 / official §25.3). Ignored in:
+      //  - W: after a reboot the referee presses BEGIN first (W→H), then END.
+      //  - F/P: the referee stops the stopwatch first. This keeps the
+      //    stopwatch stopped in E, so NAK→H is always consistent, and an
+      //    accidental END while fencing never reaches the software.
+      // In E, END is accepted as a resend: no state change, END control
+      // published again (lost ACK/NAK recovery).
+      ESP_LOGW(OPP2_TAG, "[UI] END ignored in state %d — only accepted in H",
+               static_cast<int>(currentState));
       break;
     }
     {
