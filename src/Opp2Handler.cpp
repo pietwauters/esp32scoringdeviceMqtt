@@ -1415,22 +1415,20 @@ void Opp2Handler::update(FencingStateMachine *subject, uint32_t eventtype) {
       // the live timer so start/stop messages carry the actual value.
       clock.time_ms = TimerEventToMs(subject->MakeTimerEvent());
 
-      if (eventtype & DATA_24BIT_MASK) {
-        clock.running = true;
-        if (apparatusState.state != OPP2::ApparatusState::ENDING &&
-            apparatusState.state != OPP2::ApparatusState::WAITING) {
+      clock.running = (eventtype & DATA_24BIT_MASK) != 0;
+      if (apparatusState.state != OPP2::ApparatusState::ENDING &&
+          apparatusState.state != OPP2::ApparatusState::WAITING) {
+        // Pause is the break between periods, whether or not the break
+        // clock runs (official level2.md §25.1, issue #14). Otherwise the
+        // stopwatch decides: running -> Fencing, stopped -> Halt.
+        if (subject->GetTimerstate() == BREAK)
+          apparatusState.state = OPP2::ApparatusState::PAUSE;
+        else if (clock.running)
           apparatusState.state = OPP2::ApparatusState::FENCING;
-          updateApparatusStateInternal(
-              apparatusState); // push + notify + send INFO
-        }
-      } else {
-        clock.running = false;
-        if (apparatusState.state != OPP2::ApparatusState::ENDING &&
-            apparatusState.state != OPP2::ApparatusState::WAITING) {
+        else
           apparatusState.state = OPP2::ApparatusState::HALT;
-          updateApparatusStateInternal(
-              apparatusState); // push + notify + send INFO
-        }
+        updateApparatusStateInternal(
+            apparatusState); // push + notify + send INFO (only if changed)
       }
       updateClockInternal(clock);
     }

@@ -705,11 +705,11 @@ void FencingStateMachine::ResetAll() {
   m_Timer.StopTimer();
   m_UW2FTimer.Stop();
   m_UW2FTimer.Reset();
+  m_Timerstate = FIGHTING; // before EVENT_TIMER_STATE: a reset ends a break
   StateChanged(EVENT_TIMER_STATE);
   StateChanged(EVENT_UW2F_TIMER);
   m_Timer.SetMinutes(FIGHTING_MINUTES);
   m_Timer.SetSeconds(FIGHTING_SECONDS);
-  m_Timerstate = FIGHTING;
   StateChanged(MakeTimerEvent());
   m_currentRound = 1;
   // m_nrOfRounds = 1;   // a "simple reset should not change the nr of rounds"
@@ -845,7 +845,12 @@ void FencingStateMachine::DoStateMachineTick() {
         m_UW2FTimer.Stop();
         StateChanged(EVENT_TIMER_STATE);
         StateChanged(MakeTimerEvent());
+        TimerState_t before = m_Timerstate;
         SetNextTimerStateAndRoundAndNewTimeOnTimerZero();
+        // Entering or leaving the break changes the bout state (P), so
+        // announce it again (issue #14).
+        if ((before == BREAK) != (m_Timerstate == BREAK))
+          StateChanged(EVENT_TIMER_STATE);
         StateChanged(EVENT_ROUND | m_currentRound | m_nrOfRounds << 8);
       }
 
