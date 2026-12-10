@@ -559,6 +559,28 @@ The following transitions are the only valid ones. An apparatus MUST NOT publish
 
 NAK returns the apparatus to H (not the state it was in before E), because the timer is stopped and the referee must resolve the disputed result before the match can continue.
 
+### ACK and NAK handling
+
+EFP1.1 does not specify what an apparatus does when it receives a NAK. OPP2 makes it explicit, so that apparatus and software never have to guess.
+
+**Apparatus behaviour**
+
+- `ACK` and `NAK` are only valid in state E. In any other state the apparatus MUST ignore them: no state change and no reply. This makes late or duplicate messages harmless.
+- On `NAK` in state E, the apparatus MUST go to H and publish `state` `"H"`. Score, cards, clock and all other data stay as they are; the timer stays stopped. The apparatus MUST NOT resend `END` by itself.
+- From H the referee either corrects the result and presses END again (H→E, a new `END` command), or continues the bout (H→F when the timer starts).
+- On `ACK` in state E, the apparatus MUST go to W and publish `state` `"W"`.
+- The apparatus SHOULD show the referee that the end was refused, for example "Incorrect END".
+- `ACK` and `NAK` carry no reference to a particular `END`. An `ACK` or `NAK` received in state E always applies to the current ending.
+
+**Software behaviour**
+
+- `ACK` and `NAK` are answers to an `END` command. The software SHOULD send exactly one `ACK` or `NAK` per `END` it receives. It MUST NOT answer `state` messages with `NAK`.
+- After a `NAK`, the software SHOULD tell its operator why the end was refused.
+
+**Lost messages**
+
+`control` messages are QoS 1 and not retained (see Sections 4.4 and 4.5). If neither `ACK` nor `NAK` reaches the apparatus, it stays in E. Pressing END again in state E MUST make the apparatus publish `END` again. This is a resend, not a state transition: the state stays E and no new `state` message is published. The software answers the repeated `END` as it would the first one.
+
 ---
 
 ## 14. Message: fencers
@@ -915,8 +937,8 @@ Published when a control event occurs. This topic is bidirectional — it carrie
 | `"MEDICAL"` | apparatus | Medical timeout granted; `side` and `duration` required |
 | `"RESERVE"` | apparatus | Reserve fencer introduction; `side` required |
 | `"VIDEO_REVIEW_REQUEST"` | apparatus | Fencer requests video review; `side` required |
-| `"ACK"` | software | Approve end of match or round |
-| `"NAK"` | software | Reject end of match or round |
+| `"ACK"` | software | Approve end of match or round — apparatus goes E→W; see Section 13 |
+| `"NAK"` | software | Reject end of match or round — apparatus goes E→H; see Section 13 |
 | `"VIDEO_REVIEW_GRANTED"` | software | Video review call granted; `side` required |
 | `"VIDEO_REVIEW_DENIED"` | software | Video review call denied; `side` required |
 | `"BEGIN"` | remote | Start the bout |
