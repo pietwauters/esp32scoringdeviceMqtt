@@ -1273,6 +1273,7 @@ void Opp2Handler::ClearIdentifyingData() {
     cleared.type = m_State.match.type;
     cleared.phase_type = m_State.match.phase_type;
     cleared.round = m_State.match.round;
+    cleared.periods = m_State.match.periods;
     m_State.match = cleared;
     xSemaphoreGiveRecursive(m_StateMutex);
   } else {
@@ -1481,20 +1482,34 @@ void Opp2Handler::update(FencingStateMachine *subject, uint32_t eventtype) {
     }
     match.round = currentRound;
 
-    // Derive phase_type and type from nrOfRounds
-    if (nrOfRounds == 1) {
-      // Pools: 1 round
-      match.phase_type = OPP2::PhaseType::POOL;
-      match.type = OPP2::MatchType::INDIVIDUAL;
+    // Values from the CMS take precedence over the box's guess (official
+    // level2.md §16). The FSM's number of periods equals match.periods
+    // when the format came from the CMS (SetMatchFormat()) or from an
+    // earlier EVENT_ROUND. A difference means the referee changed the format
+    // with the round button: then the box's format replaces the old one.
+    // Otherwise only fields still unknown are derived.
+    bool formatFromBox = (nrOfRounds != match.periods);
+    if (formatFromBox)
+      match.periods = nrOfRounds;
+
+    OPP2::PhaseType derivedPhase = OPP2::PhaseType::UNKNOWN;
+    OPP2::MatchType derivedType = OPP2::MatchType::UNKNOWN;
+    if (subject->IsTeamMatch()) {
+      derivedPhase = OPP2::PhaseType::DE; // Teams are typically DE format
+      derivedType = OPP2::MatchType::TEAM;
+    } else if (nrOfRounds == 1) {
+      derivedPhase = OPP2::PhaseType::POOL; // Pools: 1 period
+      derivedType = OPP2::MatchType::INDIVIDUAL;
     } else if (nrOfRounds == 2 || nrOfRounds == 3) {
-      // Direct Elimination: 2 or 3 rounds
-      match.phase_type = OPP2::PhaseType::DE;
-      match.type = OPP2::MatchType::INDIVIDUAL;
-    } else if (nrOfRounds == 9) {
-      // Team match: 9 rounds
-      match.phase_type = OPP2::PhaseType::DE; // Teams are typically DE format
-      match.type = OPP2::MatchType::TEAM;
+      derivedPhase = OPP2::PhaseType::DE; // Direct elimination: 2 or 3
+      derivedType = OPP2::MatchType::INDIVIDUAL;
     }
+    if (derivedType != OPP2::MatchType::UNKNOWN &&
+        (formatFromBox || match.type == OPP2::MatchType::UNKNOWN))
+      match.type = derivedType;
+    if (derivedPhase != OPP2::PhaseType::UNKNOWN &&
+        (formatFromBox || match.phase_type == OPP2::PhaseType::UNKNOWN))
+      match.phase_type = derivedPhase;
 
     ESP_LOGI(OPP2_TAG, "EVENT_ROUND: round=%d/%d, phase_type=%d, type=%d",
              currentRound, nrOfRounds, static_cast<int>(match.phase_type),
@@ -1850,6 +1865,12 @@ void Opp2Handler::CheckConnection() {
       m_pFSM->SetUW2FSecondsFromMs(snapUw2f.time_ms);
       m_pFSM->SetPCardLeft(snapUw2f.left.p_card);
       m_pFSM->SetPCardRight(snapUw2f.right.p_card);
+      // Restore the match format (round, number of periods) as well, so the
+      // next EVENT_ROUND doesn't overwrite it with the box's own setting.
+      if (snapMatch.periods > 0)
+        m_pFSM->SetMatchFormat(snapMatch.periods,
+                               snapMatch.type == OPP2::MatchType::TEAM,
+                               snapMatch.round);
       // FSM setters only set m_StateChanged/m_WeaponChanged flags; the tick
       // emits score/card/timer events only inline, not from those flags.
       // Explicitly broadcast so WS2812B and TimeScoreDisplay update now.
@@ -1885,6 +1906,30 @@ void Opp2Handler::CheckConnection() {
 // ZERO-COPY Cyrano Update (Phase 6 stack safety)
 // ────────────────────────────────────────────────────────────────────────────
 
+// Number of periods for a bout from what the CMS sent (official level2.md
+// §16). Only what the CMS left out is derived; the box's own setting is the
+// last resort. EFP1.1 DISP has no periods field and doesn't say pool vs DE,
+// so for Cyrano only CompetitionType is used.
+static uint8_t resolvePeriods(const OPP2::Match &fromCms, bool cyrano,
+                              int boxPeriods) {
+  if (!cyrano && fromCms.periods > 0)
+    return fromCms.periods;
+  if (fromCms.type == OPP2::MatchType::TEAM)
+    return 9;
+  if (!cyrano) {
+    if (fromCms.phase_type == OPP2::PhaseType::DE)
+      return 3;
+    if (fromCms.phase_type == OPP2::PhaseType::POOL)
+      return 1;
+  }
+  int p = boxPeriods < 1 ? 1 : boxPeriods;
+  if (fromCms.type == OPP2::MatchType::INDIVIDUAL && p > 3)
+    p = 3; // box set to a team format, but the bout is individual
+  if (fromCms.round > p)
+    p = fromCms.round > 3 ? fromCms.round : 3; // the round must fit
+  return (uint8_t)p;
+}
+
 bool Opp2Handler::updateFromCyranoMessage(
     const EFP1Message &EFP1Input, OPP2::ApparatusState &outApparatusState) {
   // CRITICAL: This is called from UDP callback context (async_udp task)
@@ -1912,6 +1957,9 @@ bool Opp2Handler::updateFromCyranoMessage(
   uint8_t snapRcLeft = 0, snapRcRight = 0;
   uint32_t snapClockMs = 0;
   weapon_t snapWeapon = UNKNOWN;
+  bool snapFormat = false; // DISP carried RoundNumber and/or CompetitionType
+  uint8_t snapPeriods = 0, snapRound = 1;
+  bool snapTeam = false;
 
   // ── Acquire mutex for state modification ────────────────────────────
   if (xSemaphoreTakeRecursive(m_StateMutex, pdMS_TO_TICKS(10)) != pdTRUE) {
@@ -2122,6 +2170,31 @@ bool Opp2Handler::updateFromCyranoMessage(
     snapRcLeft = m_State.score.left.red_cards;
     snapRcRight = m_State.score.right.red_cards;
     snapClockMs = m_State.clock.time_ms;
+    // Match format: the DISP overrides the box (round taken over as the
+    // current period, number of periods derived from CompetitionType).
+    if (m_pFSM && (!EFP1FieldEmpty(EFP1Input.Get(RoundNumber)) ||
+                   !EFP1FieldEmpty(EFP1Input.Get(CompetitionType)))) {
+      uint8_t periods =
+          resolvePeriods(m_State.match, /*cyrano=*/true, m_pFSM->GetNrOfRounds());
+      if (m_State.match.periods != periods) {
+        m_State.match.periods = periods;
+        matchChanged = true;
+      }
+      // DISP never says pool vs DE, so phase_type is always a guess here;
+      // derive it from this format so an older guess doesn't linger.
+      OPP2::PhaseType phase =
+          (m_State.match.type == OPP2::MatchType::TEAM || periods > 1)
+              ? OPP2::PhaseType::DE
+              : OPP2::PhaseType::POOL;
+      if (m_State.match.phase_type != phase) {
+        m_State.match.phase_type = phase;
+        matchChanged = true;
+      }
+      snapFormat = true;
+      snapPeriods = periods;
+      snapRound = m_State.match.round;
+      snapTeam = (m_State.match.type == OPP2::MatchType::TEAM);
+    }
     if (!EFP1FieldEmpty(EFP1Input.Get(Weapon))) {
       switch (m_State.match.weapon) {
       case OPP2::Weapon::EPEE:
@@ -2176,6 +2249,8 @@ bool Opp2Handler::updateFromCyranoMessage(
 
   // ── Sync FSM internal state from canonical (DISP only) ───────────────
   if (isDisp && m_pFSM) {
+    if (snapFormat)
+      m_pFSM->SetMatchFormat(snapPeriods, snapTeam, snapRound);
     m_pFSM->SetScoreLeft(snapScoreLeft);
     m_pFSM->SetScoreRight(snapScoreRight);
     m_pFSM->SetYellowCardLeft(snapYcLeft ? 1 : 0);
@@ -2488,11 +2563,18 @@ bool Opp2Handler::updateMatchExternal(const OPP2::Match &match,
     return false;
   }
 
+  // The number of periods is the CMS value, or derived from what it sent;
+  // stored so apparatus/match echoes the value in use (level2.md §16).
+  OPP2::Match incoming = match;
+  if (m_pFSM)
+    incoming.periods =
+        resolvePeriods(match, /*cyrano=*/false, m_pFSM->GetNrOfRounds());
+
   // Update state
   bool changed = false;
   if (xSemaphoreTakeRecursive(m_StateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-    if (!matchEqual(m_State.match, match)) {
-      m_State.match = match;
+    if (!matchEqual(m_State.match, incoming)) {
+      m_State.match = incoming;
       changed = true;
     }
     xSemaphoreGiveRecursive(m_StateMutex);
@@ -2500,6 +2582,12 @@ bool Opp2Handler::updateMatchExternal(const OPP2::Match &match,
     ESP_LOGW(OPP2_TAG, "[MUTEX] updateMatchExternal() update timeout");
     return false;
   }
+
+  // The CMS overrides the box: take over round and number of periods.
+  if (m_pFSM)
+    m_pFSM->SetMatchFormat(incoming.periods,
+                           incoming.type == OPP2::MatchType::TEAM,
+                           incoming.round);
 
   if (changed) {
     ESP_LOGI(OPP2_TAG, "[External] Match updated from %s",
@@ -2773,7 +2861,7 @@ bool Opp2Handler::fencersEqual(const OPP2::Fencers &a, const OPP2::Fencers &b) {
 bool Opp2Handler::matchEqual(const OPP2::Match &a, const OPP2::Match &b) {
   return (a.weapon == b.weapon && a.type == b.type &&
           a.phase_type == b.phase_type && a.round == b.round &&
-          a.match_num == b.match_num &&
+          a.periods == b.periods && a.match_num == b.match_num &&
           strcmp(a.competition, b.competition) == 0 &&
           strcmp(a.phase, b.phase) == 0 && strcmp(a.poule, b.poule) == 0);
 }

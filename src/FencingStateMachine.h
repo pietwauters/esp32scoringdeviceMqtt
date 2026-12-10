@@ -163,6 +163,13 @@ public:
   weapon_t GetMachineWeapon() { return m_MachineWeapon; }
   int GetNrOfRounds() { return m_nrOfRounds; }
   int GetCurrentRound() { return m_currentRound; }
+  /** True for a team match: periods follow each other without a break. */
+  bool IsTeamMatch() { return m_TeamMatch; }
+  /** Take over the match format from the CMS (DISP / software/match) or
+   *  boot recovery: number of periods, team or individual, and the current
+   *  period. Sets the timer state to a fencing period (not a break); does not
+   *  touch the clock value. Emits EVENT_ROUND. */
+  void SetMatchFormat(int nrOfRounds, bool team, int currentRound);
   /** Set m_MachineWeapon
    * \param val New value to set
    */
@@ -269,6 +276,10 @@ private:
   bool m_GoToSleep = false;
   bool m_HasBegun = false;
   UI_State_t m_UI_State = UNLOCKED;
+  // Team match: no break between periods. Set by the round button (9 = team)
+  // or by SetMatchFormat() from the CMS, so team formats other than 9
+  // periods work too.
+  bool m_TeamMatch = false;
   // True while the bout state is Ending (E): stopwatch start is ignored.
   // Set from EVENT_CYRANO_STATE_* relayed by CyranoHandler (issue #15).
   volatile bool m_BoutEnding = false;

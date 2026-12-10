@@ -366,6 +366,7 @@ void FencingStateMachine::update(UDPIOHandler *subject, uint32_t eventtype) {
       m_nrOfRounds = 1;
       break;
     }
+    m_TeamMatch = (m_nrOfRounds == 9);
     m_currentRound = 1;
 
     StateChanged(EVENT_ROUND | m_currentRound | m_nrOfRounds << 8);
@@ -701,6 +702,22 @@ void FencingStateMachine::ClearAllCards(bool bIncludePCards) {
   StateChanged(EVENT_RED_CARD_LEFT);
   StateChanged(EVENT_BLACK_CARD_LEFT);
 }
+void FencingStateMachine::SetMatchFormat(int nrOfRounds, bool team,
+                                         int currentRound) {
+  if (nrOfRounds < 1)
+    nrOfRounds = 1;
+  if (nrOfRounds > 254)
+    nrOfRounds = 254;
+  if (currentRound < 1)
+    currentRound = 1;
+  m_nrOfRounds = nrOfRounds;
+  m_TeamMatch = team;
+  m_currentRound = currentRound;
+  m_Timerstate = FIGHTING;
+  StateChanged(EVENT_ROUND | (m_currentRound & 0xFF) |
+               (m_nrOfRounds & 0xFF) << 8);
+}
+
 void FencingStateMachine::ResetAll() {
   m_Timer.StopTimer();
   m_UW2FTimer.Stop();
@@ -752,7 +769,7 @@ void FencingStateMachine::SetNextTimerStateAndRoundAndNewTimeOnTimerZero() {
   switch (m_Timerstate) {
   case FIGHTING:
     if (m_currentRound < m_nrOfRounds) {
-      if (9 != m_nrOfRounds) {
+      if (!m_TeamMatch) {
         m_Timerstate = BREAK;
         m_Timer.SetMinutes(BREAK_MINUTES);
         m_Timer.SetSeconds(BREAK_SECONDS);
