@@ -1,5 +1,6 @@
 // Copyright (c) Piet Wauters 2026 <piet.wauters@gmail.com>
 #include "WifiSetupMode.h"
+#include <esp_wifi.h>
 #include "RTOSSettings.h"
 #include <DNSServer.h>
 #include <Preferences.h>
@@ -240,12 +241,24 @@ void WifiSetupMode::Run() {
     ESP_LOGI(TAG, "Connect to '%s': %s", ssid.c_str(), connected ? "OK" : "FAILED");
     if (connected) {
       // Only now commit the new credentials to flash, and only because
-      // they're verified working -- re-issuing begin() with persistent
-      // back on writes the config through; already-associated with this
-      // AP, so this is just a flash write; no interruption before restart
-      // below.
-      WiFi.persistent(true);
-      WiFi.begin(ssid.c_str(), pass.c_str());
+      // they're verified working. WiFi.persistent(true) + begin() does NOT
+      // do this: the Arduino core applies persistent(false) only once, as
+      // esp_wifi_set_storage(WIFI_STORAGE_RAM) at WiFi init, and begin()
+      // with the config it is already connected with returns early without
+      // calling esp_wifi_set_config(). The credentials were never written,
+      // which only showed after a flash erase (older saved credentials had
+      // been masking it). Switch the driver to flash storage explicitly and
+      // write the working config through.
+      wifi_config_t conf;
+      esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &conf);
+      if (err == ESP_OK)
+        err = esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+      if (err == ESP_OK)
+        err = esp_wifi_set_config(WIFI_IF_STA, &conf);
+      if (err == ESP_OK)
+        ESP_LOGI(TAG, "Credentials for '%s' saved to flash", ssid.c_str());
+      else
+        ESP_LOGE(TAG, "Saving credentials failed: %s", esp_err_to_name(err));
       delay(100);
     }
     ClearFlagAndRestart();
