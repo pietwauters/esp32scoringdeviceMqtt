@@ -175,6 +175,23 @@ void FencingStateMachine::update(CyranoHandler *subject, uint32_t eventtype) {
   }
   if (EVENT_CYRANO_STATE_UNLOCKED == eventtype) {
     m_UI_State = UNLOCKED;
+    return;
+  }
+  // Bout state relayed from Opp2Handler via CyranoHandler. In Ending the
+  // stopwatch must not be started (official level2.md §25.8, issue #15);
+  // score/card corrections stay possible, so this is not a full lock.
+  switch (eventtype) {
+  case EVENT_CYRANO_STATE_E:
+    m_BoutEnding = true;
+    break;
+  case EVENT_CYRANO_STATE_W:
+  case EVENT_CYRANO_STATE_H:
+  case EVENT_CYRANO_STATE_F:
+  case EVENT_CYRANO_STATE_P:
+    m_BoutEnding = false;
+    break;
+  default:
+    break;
   }
 }
 
@@ -234,6 +251,10 @@ void FencingStateMachine::update(UDPIOHandler *subject, uint32_t eventtype) {
   switch (event_data) {
 
   case UI_INPUT_START_TIMER:
+    if (m_BoutEnding) {
+      ESP_LOGW(FSM_TAG, "Stopwatch start ignored: bout state is Ending (E)");
+      break;
+    }
     if (m_Timerstate != MATCH_ENDED) {
       m_Timer.StartTimer();
       StateChanged(EVENT_TIMER_STATE | 0x00000001);

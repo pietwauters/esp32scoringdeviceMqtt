@@ -269,6 +269,9 @@ private:
   bool m_GoToSleep = false;
   bool m_HasBegun = false;
   UI_State_t m_UI_State = UNLOCKED;
+  // True while the bout state is Ending (E): stopwatch start is ignored.
+  // Set from EVENT_CYRANO_STATE_* relayed by CyranoHandler (issue #15).
+  volatile bool m_BoutEnding = false;
 };
 
 #endif // FENCINGSTATEMACHINE_H

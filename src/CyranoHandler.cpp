@@ -333,18 +333,23 @@ void CyranoHandler::update(Opp2Handler *subject, uint32_t eventtype) {
 
   case EVENT_CYRANO_STATE_H:
     m_State = HALT;
+    StateChanged(eventtype); // relay bout state to FSM (issue #15)
     break;
   case EVENT_CYRANO_STATE_W:
     m_State = WAITING;
+    StateChanged(eventtype);
     break;
   case EVENT_CYRANO_STATE_F:
     m_State = FENCING;
+    StateChanged(eventtype);
     break;
   case EVENT_CYRANO_STATE_P:
     m_State = PAUSE;
+    StateChanged(eventtype);
     break;
   case EVENT_CYRANO_STATE_E:
     m_State = ENDING;
+    StateChanged(eventtype); // FSM blocks stopwatch start while Ending
     break;
 
   case EVENT_CYRANO_STATE_UNLOCKED:
