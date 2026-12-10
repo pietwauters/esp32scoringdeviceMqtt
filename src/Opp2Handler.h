@@ -92,10 +92,19 @@ public:
                                OPP2::ApparatusState &outApparatusState);
 
   /**
-   * Called by CyranoHandler when Cyrano ACK is received.
-   * Transitions apparatus state from ENDING → WAITING.
+   * Called when an ACK is received (Cyrano or OPP2 control).
+   * Transitions apparatus state from ENDING → WAITING and clears the
+   * identifying data. Ignored unless the state is ENDING (spec §13).
    */
   void ProcessCyranoACK();
+
+  /**
+   * Called when a NAK is received (Cyrano or OPP2 control).
+   * Transitions apparatus state from ENDING → HALT (spec §13), so the
+   * referee can correct the result or continue the bout. Ignored unless
+   * the state is ENDING. Always notifies EVENT_CYRANO_STATE_NAK when acted on.
+   */
+  void ProcessCyranoNAK();
 
   /**
    * Check MQTT connection status and reconnect if needed.

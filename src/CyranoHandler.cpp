@@ -257,10 +257,11 @@ void CyranoHandler::ProcessMessageFromSoftware(const EFP1Message &input,
     break;
 
   case NAK:
-    // The software doesn't accept the "END" message
-    StateChanged(EVENT_CYRANO_STATE_NAK);
-    m_State = HALT;
-    SendInfoMessage();
+    // The software doesn't accept the "END" message: E → H in canonical
+    // state. The transition sends INFO (state H) and the resulting
+    // EVENT_CYRANO_STATE_H sets m_State. Outside ENDING the NAK is ignored
+    // and nothing is sent, so a NAK can never start an INFO/NAK loop.
+    Opp2Handler::getInstance().ProcessCyranoNAK();
     break;
     ESP_LOGE(CYRANO_TAG, "%s", "Interesting, I should never ever get here");
   }

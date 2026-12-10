@@ -117,10 +117,14 @@ DISP is installed or ignored, and what state field INFO messages report.
   - **H** (Halt): match started, timer stopped; referee deciding; all changes send INFO
   - **F** (Fencing): timer running; all changes send INFO
   - **P** (Pause): between periods or medical break; timer typically running
-  - **E** (Ending): match finished; waiting for ACK; NAK → display "Incorrect END"
+  - **E** (Ending): match finished; waiting for ACK (→W) or NAK (→H)
 Bout state transitions are caused by exactly two things:
 - Physical button presses: BEGIN (W→H), END (Active→E)
-- ACK reception from CMS: E→W (the only protocol-driven transition; NAK keeps state at E)
+- ACK/NAK reception from CMS — the only protocol-driven transitions:
+  ACK E→W, NAK E→H (docs/level2.md §13; decided by the user 2026-12-10,
+  issues #3/#10). Both are ignored unless the state is E. NAK returns to H so
+  the referee can correct the result and press END again, or restart the
+  timer; staying in E caused an INFO(E)/NAK ping-pong with the CMS.
 DISP never changes bout state — see Invariant #6.
 Stored in: `m_State.apparatus_state` inside `Opp2Handler`.
 
@@ -573,7 +577,8 @@ interchangeable — see rationale below):
    `"protocol": "OPP2"`. These are different things; never mix them.
 
 6. DISP messages from Cyrano software do NOT change bout state (W/H/F/P/E).
-   Bout state is changed only by button presses (BEGIN, END) or ACK reception (E→W).
+   Bout state is changed only by button presses (BEGIN, END) or ACK/NAK
+   reception (ACK E→W, NAK E→H; both ignored outside E).
 
 7. **All 41 EFP1 fields from a DISP must roundtrip to INFO.** The CMS validates that
    every field it sent in DISP appears in the INFO response. Any missing field causes

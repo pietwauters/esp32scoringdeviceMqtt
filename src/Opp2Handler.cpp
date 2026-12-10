@@ -1158,20 +1158,14 @@ void Opp2Handler::ProcessIncomingControl(const OPP2::Control &msg) {
   // Handle control commands similar to CyranoHandler's DISP/ACK/NAK handling
   switch (msg.command) {
   case OPP2::Command::ACK:
-    ESP_LOGI(OPP2_TAG, "[OPP2] ACK received - transitioning to WAITING");
-    {
-      OPP2::ApparatusStateMsg waiting;
-      waiting.state = OPP2::ApparatusState::WAITING;
-      updateApparatusStateInternal(waiting); // push + notify + send INFO
-    }
-    ClearIdentifyingData();
+    ESP_LOGI(OPP2_TAG, "[OPP2] ACK received");
+    ProcessCyranoACK(); // E → W (ignored unless ENDING)
     break;
 
   case OPP2::Command::NAK:
-    // Software rejected - equivalent to Cyrano NAK
-    // Puts machine in error/halt state
-    ESP_LOGE(OPP2_TAG, "[OPP2] NAK received - notifying state machine");
-    notify(EVENT_CYRANO_STATE_NAK);
+    // Software rejected the END - same handling as a Cyrano NAK
+    ESP_LOGI(OPP2_TAG, "[OPP2] NAK received");
+    ProcessCyranoNAK(); // E → H (ignored unless ENDING)
     break;
 
   case OPP2::Command::BEGIN:
@@ -1218,11 +1212,45 @@ void Opp2Handler::ProcessIncomingControl(const OPP2::Control &msg) {
   }
 }
 
+// Returns true if the current apparatus state is ENDING. ACK and NAK are only
+// valid in ENDING (spec §13); a late or duplicate one must not change state.
+static bool isEnding(SemaphoreHandle_t mutex, const OPP2::SystemState &state,
+                     const char *who) {
+  bool ending = false;
+  if (xSemaphoreTakeRecursive(mutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+    ending = (state.apparatus_state.state == OPP2::ApparatusState::ENDING);
+    xSemaphoreGiveRecursive(mutex);
+  } else {
+    ESP_LOGW(OPP2_TAG, "[MUTEX] %s state read timeout", who);
+  }
+  return ending;
+}
+
 void Opp2Handler::ProcessCyranoACK() {
+  if (!isEnding(m_StateMutex, m_State, "ACK")) {
+    ESP_LOGW(OPP2_TAG, "[ACK] ignored - apparatus not in ENDING state");
+    return;
+  }
   OPP2::ApparatusStateMsg waiting;
   waiting.state = OPP2::ApparatusState::WAITING;
   updateApparatusStateInternal(waiting); // push + notify + send INFO
   ClearIdentifyingData();
+}
+
+void Opp2Handler::ProcessCyranoNAK() {
+  if (!isEnding(m_StateMutex, m_State, "NAK")) {
+    ESP_LOGW(OPP2_TAG, "[NAK] ignored - apparatus not in ENDING state");
+    return;
+  }
+  // E → H: the software refused the END. The timer is stopped; the referee
+  // corrects the result and presses END again, or restarts the timer.
+  // The INFO sent by this transition reports H, so the software has nothing
+  // left to refuse (no INFO/NAK ping-pong - issue #10).
+  ESP_LOGI(OPP2_TAG, "[NAK] END refused - returning to HALT");
+  OPP2::ApparatusStateMsg halt;
+  halt.state = OPP2::ApparatusState::HALT;
+  updateApparatusStateInternal(halt); // publish + push + notify + send INFO
+  notify(EVENT_CYRANO_STATE_NAK);     // hook for an "Incorrect END" display
 }
 
 void Opp2Handler::ClearIdentifyingData() {
