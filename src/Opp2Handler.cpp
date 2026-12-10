@@ -1999,6 +1999,15 @@ bool Opp2Handler::updateFromCyranoMessage(
   }
 
   // ── Match identification fields (echoed back in INFO) ────────────────
+  // CompetitionId: the CMS identifies the bout an INFO is about partly by
+  // this field, so the value from DISP must be echoed back (Invariant #7).
+  // An empty DISP value keeps the current one. (Issue #8)
+  if (!EFP1FieldEmpty(EFP1Input.Get(CompetitionId))) {
+    strncpy(m_State.match.competition, EFP1Input.Get(CompetitionId),
+            sizeof(m_State.match.competition) - 1);
+    m_State.match.competition[sizeof(m_State.match.competition) - 1] = ' ';
+    matchChanged = true;
+  }
   if (!EFP1FieldEmpty(EFP1Input.Get(PhaseNumber))) {
     strncpy(m_State.match.phase, EFP1Input.Get(PhaseNumber),
             sizeof(m_State.match.phase) - 1);
@@ -2801,6 +2810,10 @@ void Opp2Handler::convertOpp2ToCyrano(const OPP2::SystemState &state,
   cyrano.Set(RoundNumber, round_buf);
 
   // Match identification fields (echoed back from DISP)
+  // Always set CompetitionId (possibly empty) so a stale value can never
+  // linger in a reused output message; CyranoHandler::RebuildCachedStrings()
+  // falls back to the HELLO competition id when this is empty.
+  cyrano.Set(CompetitionId, state.match.competition);
   if (state.match.phase[0] != '\0')
     cyrano.Set(PhaseNumber, state.match.phase);
   if (state.match.poule[0] != '\0')

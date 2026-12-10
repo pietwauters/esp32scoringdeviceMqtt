@@ -51,10 +51,13 @@ void CyranoHandler::RebuildCachedStrings() {
   // Mutate m_CachedStatus in place rather than copying to a local EFP1Message
   // (~1.3KB on the stack) — this runs in UDP callback context (async_udp
   // task, ~4KB stack) via updateFromCyranoMessage()->updateCachedStatus().
-  // Command/CompetitionId are unconditionally overwritten here on every
-  // call, so nothing depends on their prior value.
+  // Command is unconditionally overwritten here on every call.
+  // CompetitionId comes from canonical state (set by DISP, via
+  // convertOpp2ToCyrano()); the HELLO value is only a default until a DISP
+  // has supplied one. (Issue #8)
   m_CachedStatus.Set(Command, "INFO");
-  m_CachedStatus.Set(CompetitionId, m_CompetitionId);
+  if (m_CachedStatus.Get(CompetitionId)[0] == '\0')
+    m_CachedStatus.Set(CompetitionId, m_CompetitionId);
 
   // Build and cache the INFO, NEXT, PREV Cyrano wire strings
   // CRITICAL: MakeNext/PrevMessageString() use CompetitionId, so it must be set above
@@ -221,9 +224,18 @@ void CyranoHandler::ProcessMessageFromSoftware(const EFP1Message &input,
     bOKToSend = true;
     bSoftwareIsLive = true;
     LastHelloReception = millis();
-    strncpy(m_CompetitionId, input.Get(CompetitionId),
-            sizeof(m_CompetitionId) - 1);
-    m_CompetitionId[sizeof(m_CompetitionId) - 1] = '\0';
+    {
+      // If the cached id is the previous HELLO's default (no DISP id in
+      // canonical state), clear it so RebuildCachedStrings() picks up the
+      // new HELLO value. A DISP-supplied id is left alone. (Issue #8)
+      const bool cachedIsHelloDefault =
+          strcmp(m_CachedStatus.Get(CompetitionId), m_CompetitionId) == 0;
+      strncpy(m_CompetitionId, input.Get(CompetitionId),
+              sizeof(m_CompetitionId) - 1);
+      m_CompetitionId[sizeof(m_CompetitionId) - 1] = '\0';
+      if (cachedIsHelloDefault)
+        m_CachedStatus.Set(CompetitionId, "");
+    }
 
     if (m_CachedStatusValid) {
       RebuildCachedStrings();
