@@ -1263,7 +1263,17 @@ void Opp2Handler::ProcessCyranoNAK() {
 void Opp2Handler::ClearIdentifyingData() {
   if (xSemaphoreTakeRecursive(m_StateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
     m_State.fencers = OPP2::Fencers{};
-    m_State.match = OPP2::Match{};
+    // Clear only the bout-identifying match fields. weapon, type, phase_type
+    // and round describe the apparatus itself, and UNKNOWN is not
+    // serializable (the serializer rejects it), so resetting the whole
+    // struct stopped apparatus/match from being published and dropped the
+    // weapon from canonical state. (Issue #23)
+    OPP2::Match cleared;
+    cleared.weapon = m_State.match.weapon;
+    cleared.type = m_State.match.type;
+    cleared.phase_type = m_State.match.phase_type;
+    cleared.round = m_State.match.round;
+    m_State.match = cleared;
     xSemaphoreGiveRecursive(m_StateMutex);
   } else {
     ESP_LOGW(OPP2_TAG, "[MUTEX] ClearIdentifyingData() timeout");
