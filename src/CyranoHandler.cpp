@@ -188,7 +188,7 @@ void CyranoHandler::SendInfoMessage() {
   size_t cyranoLen = strlen(m_CachedCyranoString);
 
   CyranoHandlerudpRcv.writeTo((uint8_t *)pCyranoMsg, cyranoLen,
-                              SoftwareIPAddress(), CyranoBroadcastPort,
+                              SoftwareIPAddress(), CyranoPort,
                               TCPIP_ADAPTER_IF_STA);
   if (kCyranoBroadcastEnabled)
     CyranoHandlerudpBroadcast.broadcastTo((uint8_t *)pCyranoMsg, cyranoLen,
@@ -283,7 +283,7 @@ void CyranoHandler::update(Opp2Handler *subject, uint32_t eventtype) {
       const char *pCyranoMsg = m_CachedNextCyrano;
       size_t cyranoLen = strlen(m_CachedNextCyrano);
       CyranoHandlerudpRcv.writeTo((uint8_t *)pCyranoMsg, cyranoLen,
-                                  SoftwareIPAddress(), CyranoBroadcastPort,
+                                  SoftwareIPAddress(), CyranoPort,
                                   TCPIP_ADAPTER_IF_STA);
       if (mqttClient.isConnected()) {
         char efp1Topic[64];
@@ -306,7 +306,7 @@ void CyranoHandler::update(Opp2Handler *subject, uint32_t eventtype) {
       const char *pCyranoMsg = m_CachedPrevCyrano;
       size_t cyranoLen = strlen(m_CachedPrevCyrano);
       CyranoHandlerudpRcv.writeTo((uint8_t *)pCyranoMsg, cyranoLen,
-                                  SoftwareIPAddress(), CyranoBroadcastPort,
+                                  SoftwareIPAddress(), CyranoPort,
                                   TCPIP_ADAPTER_IF_STA);
       if (mqttClient.isConnected()) {
         char efp1Topic[64];

@@ -31,7 +31,7 @@ static const SettingDescriptor kSettings[] = {
     {"CyranoPort", "credentials", "Cyrano Port", SettingType::UINT16,
      "50100", 8},
     {"CyranoBcPort", "credentials", "Cyrano Broadcast Port",
-     SettingType::UINT16, "50100", 8},
+     SettingType::UINT16, "50101", 8},
     {"UseDHCP", "credentials", "Use DHCP", SettingType::BOOL, "N", 1},
     {"BaseAddress", "credentials", "IP Addressing base", SettingType::STRING,
      "172.20.255.1", 16},

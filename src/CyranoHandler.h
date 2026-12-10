@@ -12,8 +12,8 @@
 // #include <AsyncMqttClient.h>
 #include <AtlasAsyncMqttClient.h>
 
-#define CYRANO_PORT 50101
-#define CYRANO_BROADCAST_PORT 50100
+#define CYRANO_PORT 50100
+#define CYRANO_BROADCAST_PORT 50101
 
 enum CyranoState { FENCING, HALT, PAUSE, ENDING, WAITING };
 

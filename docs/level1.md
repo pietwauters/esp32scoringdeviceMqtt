@@ -164,10 +164,12 @@ The bridge presents itself to the apparatus as if it were the CMS (sending HELLO
 
 The bridge is a small, stateless relay. It does not parse EFP1.1 payloads — it only reads the source IP and port of incoming UDP packets and the MQTT topic of incoming MQTT messages to determine routing. The payload is forwarded unchanged.
 
+**Ports.** EFP1.1 uses UDP 50100 by default in both directions: the CMS sends to the apparatus on 50100 and the apparatus replies to the CMS on 50100. The OpenPiste apparatus can additionally broadcast its messages on UDP 50101 so other systems on the same network (e.g. a venue display) can follow the events. That broadcast is not part of the Cyrano spec, is not involved in the CMS exchange, and is not relayed by the bridge.
+
 ### Bridge operation
 
 **UDP → MQTT direction:**
-1. Listen on UDP port 50101 (apparatus listen port).
+1. Listen on UDP port 50100 (the EFP1.1 default port, used in both directions between CMS and apparatus).
 2. On receipt of a UDP packet from the CMS: record the source IP (CMS address); publish the payload to `openpiste/{piste_id}/software/efp1`.
 3. On receipt of a UDP packet from the apparatus: publish the payload to `openpiste/{piste_id}/apparatus/efp1`.
 
@@ -175,8 +177,8 @@ The bridge learns peer IP addresses from the first incoming packet in each direc
 
 **MQTT → UDP direction:**
 1. Subscribe to `openpiste/+/apparatus/efp1` and `openpiste/+/software/efp1`.
-2. On receipt of an `apparatus/efp1` message: send the payload as a UDP packet to the CMS address on port 50100 (CMS broadcast port).
-3. On receipt of a `software/efp1` message: send the payload as a UDP packet to the apparatus address on port 50101.
+2. On receipt of an `apparatus/efp1` message: send the payload as a UDP packet to the CMS address on port 50100.
+3. On receipt of a `software/efp1` message: send the payload as a UDP packet to the apparatus address on port 50100.
 
 ### Where the bridge runs
 
@@ -202,7 +204,7 @@ This leads to different resolutions depending on which end is being bridged:
 
 ### Native MQTT apparatus (Scenario A)
 
-No constraint at all. The apparatus is the endpoint the CMS is configured to contact. It listens on UDP 50101 at its own IP — the same IP it has always had. Adding MQTT publishing is additive; the UDP listener is unchanged. The CMS configuration does not need to change.
+No constraint at all. The apparatus is the endpoint the CMS is configured to contact. It listens on UDP 50100 at its own IP — the same IP it has always had. Adding MQTT publishing is additive; the UDP listener is unchanged. The CMS configuration does not need to change.
 
 ### Legacy apparatus being bridged (Scenarios C and D)
 
@@ -215,7 +217,7 @@ The legacy apparatus is given a new IP (or retired). The bridge device — a sma
 The broker machine is assigned the apparatus's old IP (or the CMS is reconfigured to point to the broker machine). This requires a one-time change to the CMS configuration but no change to the apparatus.
 
 **Option 3: Use a network-level port forward.**
-On a managed switch or router, forward traffic destined for the apparatus IP:50101 to the bridge IP:50101. The CMS configuration does not change; the network redirects transparently. This is the most transparent option but requires router access.
+On a managed switch or router, forward traffic destined for the apparatus IP:50100 to the bridge IP:50100. The CMS configuration does not change; the network redirects transparently. This is the most transparent option but requires router access.
 
 In all cases, the constraint is resolved by ensuring exactly one listener sits at the address the CMS expects. The bridge design itself is identical regardless of which option is used.
 

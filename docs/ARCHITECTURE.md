@@ -491,7 +491,7 @@ updateScoreInternal(score)
 **Role:** Cyrano protocol communication (legacy competition management)
 
 **Responsibilities:**
-1. **UDP Communication:** Listen on port 50100, send to port 50101
+1. **UDP Communication:** Listen on port 50100 and reply to the CMS on port 50100 (EFP1.1 default); optional broadcast (not part of the Cyrano spec, currently disabled) on port 50101
 2. **MQTT Bridge:** Publish/subscribe to Cyrano MQTT topics
 3. **Cache Management:** Store 6 pre-built strings for stack safety
 4. **Message Routing:** Process HELLO/DISP/ACK/NAK from software
