@@ -172,7 +172,7 @@ This device connects to the MQTT broker using a **resolved IP address**
 stored as `AtlasAsyncMqttClient::m_host`), never a hostname string. The broker's TLS
 certificate (Atlas's `scripts/generate-tls-cert.sh`) only lists `openpiste.local`,
 `localhost`, and `127.0.0.1` in its Subject Alternative Name — never an arbitrary LAN
-IP. This mismatch was invisible until Tier A (`docs/level2.md` §30.5) added the first
+IP. This mismatch was invisible until Tier A (OpenPiste/protocols `OpenPiste/protocols level2.md` §30.5) added the first
 certificate-verified TLS connection this device has ever made — the pre-existing
 anonymous connection is plain TCP, no certificate check at all.
 
@@ -196,7 +196,7 @@ instead of a pre-resolved IP, so the certificate's SAN would actually match what
 being verified. Not done here because that touches `CyranoHandler::Begin()`'s shared
 connection-setup/address-resolution logic, which the existing anonymous/legacy Cyrano
 path also depends on — a bigger-blast-radius change than this narrower one, for a
-project whose stated trust model (`docs/level2.md` §30.1) is already
+project whose stated trust model (OpenPiste/protocols `OpenPiste/protocols level2.md` §30.1) is already
 "physically-secured local network... not bank-grade," not defense against an
 on-path attacker who has already compromised the venue LAN.
 

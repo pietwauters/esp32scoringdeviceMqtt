@@ -1,5 +1,5 @@
 // Copyright (c) Piet Wauters 2026 <piet.wauters@gmail.com>
-// Tier A (certificate-based) provisioning, docs/level2.md §30.5. Generates this
+// Tier A (certificate-based) provisioning, OpenPiste/protocols level2.md §30.5. Generates this
 // device's own keypair + CSR locally (the private key never leaves the device),
 // exchanges it for a signed certificate over MQTT, and persists both for future
 // mTLS connections to the broker. See Atlas's services/provisioning.js for the

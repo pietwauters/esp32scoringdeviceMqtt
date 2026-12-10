@@ -185,7 +185,7 @@ void AtlasAsyncMqttClient::publishString(const char *topic, int qos,
   publish(topic, qos, retain, payload.c_str(), payload.length());
 }
 
-// Tier A (docs/level2.md §30.5) mTLS. cert_pem/key_pem are this device's own
+// Tier A (OpenPiste/protocols level2.md §30.5) mTLS. cert_pem/key_pem are this device's own
 // provisioned certificate + private key (TierAProvisioning persists both in
 // NVS); ca_pem, if given, overrides whatever setTLS() already set — both are
 // equally valid ways to supply the same broker CA, kept as separate parameters
@@ -337,13 +337,13 @@ void AtlasAsyncMqttClient::begin() {
     // that touches shared connection-setup code the existing anonymous/legacy
     // Cyrano path also depends on, judged a bigger/riskier change than this
     // narrower one for now. Revisit if that ever changes, or if this
-    // trust-model tradeoff (docs/level2.md §30.1: "physically-secured local
+    // trust-model tradeoff (OpenPiste/protocols level2.md §30.1: "physically-secured local
     // network... not bank-grade") stops being acceptable for a given
     // deployment.
     mqtt_cfg.skip_cert_common_name_check = true;
   }
 
-  // Tier A (docs/level2.md §30.5) mTLS — this device's own provisioned client
+  // Tier A (OpenPiste/protocols level2.md §30.5) mTLS — this device's own provisioned client
   // certificate, presented to the broker at the TLS handshake. Additive: a
   // never-provisioned device leaves these empty and connects exactly as before
   // (anonymous, whatever setCredentials()/username-password may separately

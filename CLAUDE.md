@@ -66,9 +66,16 @@ software (EnGarde, Engarde-Escrime, etc.) that speaks only Cyrano/EFP1.1. The de
 remain backward-compatible. In any real deployment, only ONE competition management
 software will be active at a time — either Cyrano-based or OPP2-based, never both.
 
-**OPP2 specification:** See `docs/level2.md` in this repo. Every message type, field
-name, QoS level, retained flag, and topic structure in that document is authoritative.
-Do not deviate from it.
+**OPP2 specification:** The official specs live in **https://github.com/OpenPiste/protocols**
+(`docs/level1.md`, `docs/level2.md`, `docs/level3.md`, …), NOT in this repo — see
+`docs/PROTOCOL_SPECS.md`. Every message type, field name, QoS level, retained flag, and
+topic structure in the official `level2.md` is authoritative. Do not deviate from it.
+
+> **"The spec" always means the official OpenPiste/protocols repo.** When the user asks
+> to update the spec, change it there: branch from `origin/main` (local clone:
+> `~/prototemp/protocols`) and open a PR, which the user merges. Never re-add spec
+> copies to this repo — local copies drifted out of sync and were removed 2026-12-10.
+> Section numbers in comments refer to the official documents.
 
 ---
 
@@ -122,7 +129,7 @@ Bout state transitions are caused by exactly two things:
 - Physical button presses: BEGIN (W→H), END (H→E only — ignored in W/F/P;
   pressing END again in E resends END. Decided by the user 2026-12-10.)
 - ACK/NAK reception from CMS — the only protocol-driven transitions:
-  ACK E→W, NAK E→H (docs/level2.md §13; decided by the user 2026-12-10,
+  ACK E→W, NAK E→H (official level2.md §25.3/§25.8; decided by the user 2026-12-10,
   issues #3/#10). Both are ignored unless the state is E. NAK returns to H so
   the referee can correct the result and press END again, or restart the
   timer; staying in E caused an INFO(E)/NAK ping-pong with the CMS.
@@ -213,7 +220,7 @@ OPP2::SystemState state = Opp2Handler::getInstance().getStateCopy(); // ~600 byt
 > sufficient evidence by itself. It can both under-report real capacity (looks broken
 > on desktop, is actually fine on-device) and over-report it (looks fine on desktop,
 > silently truncates on-device). Get real numbers from the actual target hardware
-> before trusting a capacity constant, the same way `docs/level2.md` and this file
+> before trusting a capacity constant, the same way the OPP2 spec and this file
 > insist on runtime logs over speculation.
 >
 > This mistake was made twice on this codebase, both times by a Claude Code session —
@@ -312,7 +319,7 @@ messages disappearing for 5–10 s at a time (confirmed on hardware).
 
 ---
 
-## OPP2 Protocol Conventions (from docs/level2.md)
+## OPP2 Protocol Conventions (from the official level2.md)
 
 ### Topic structure
 ```
@@ -379,7 +386,7 @@ Do not implement auto-detect unless explicitly asked to. Note the gap; do not fi
 - **Protocol auto-detect** — starts in NONE, first protocol to send a state-changing message wins; resets to NONE on UI_INPUT_RESET; `isProtocolAllowed()` shared by all external update methods (2026-05-24)
 - **OPP2 CMS end-to-end** — inbound software/fencers+match+score+clock+uw2f accepted with guards; all external update methods now follow full mandatory sequence (publish → push cache → notify); FSM synced for weapon, score, clock corrections; tested (2026-05-24)
 - **UI_SWAP_FENCERS** — swaps fencers, score, lights, uw2f under mutex; flips priority; syncs FSM (2026-05-24)
-- **software/fencers and software/match retained=No** — spec and rationale documented in docs/level2.md §4.5; apparatus/fencers+match remain retained (recovery state) (2026-05-24)
+- **software/fencers and software/match retained=No** — spec and rationale documented in the official level2.md §4.5; apparatus/fencers+match remain retained (recovery state) (2026-05-24)
 - **Broker connection: static IP first, mDNS as background recovery** — `CyranoHandler::Begin()` points the MQTT client at the static/configured `MqttBroker` IP immediately (no blocking mDNS wait); a new `BrokerDiscovery` singleton (`src/BrokerDiscovery.h/.cpp`) races a background `mdns_query_a("openpiste", ...)` lookup against the client's own built-in reconnect for as long as nothing is connected, switching over via `AtlasAsyncMqttClient::reconnectWithNewSettings()` if mDNS resolves to a different address. Stops the race entirely once connected, resumes on the next disconnect — no periodic re-check of a working connection. Design rationale (never depend on mDNS being available at all, never let a single early miss be a permanent decision) discussed and agreed with the user 2026-09-18 (fixed 2026-09-18)
 - **NTP target derived from the broker's resolved address, not its own hostname resolution** — `AbsoluteTime` no longer does its own DNS/mDNS lookup for the NTP server. `Opp2Handler::OnMqttConnectStatic()` re-points it at `mqttClient.getHost()` — whichever address actually won the broker connection race — every time a connection is established, so NTP always targets a host that's already known reachable. The NTP client itself is a standard ESP-IDF `esp_sntp` client (plain SNTP over UDP/123); it has no chrony-specific (or any other server-specific) dependency — any standards-compliant NTP server reachable at that address works (fixed 2026-09-18)
 
@@ -497,7 +504,7 @@ interchangeable — see rationale below):
   clamped, to avoid colliding two different real piste numbers onto one client ID.
 - ✅ Fixed (2026-09-18) `AbsoluteTime.cpp` `getTimestamp()` — the NTP-synced branch used
   `time()`, which only has whole-second resolution, so every OPP2 `ts` value silently
-  came out as a multiple of 1000ms despite the wire format (docs/level2.md §22) carrying
+  came out as a multiple of 1000ms despite the wire format (official level2.md §28) carrying
   real millisecond precision — the entire point of which is sub-second accuracy for video
   replay sync. The fallback (no-broker) branch was already correct
   (`esp_timer_get_time()/1000`). Switched to `gettimeofday()`, which SNTP's smooth-sync
@@ -622,8 +629,8 @@ The OPP2 canonical state refactor is complete and merged. There is no separate r
 
 Read in this order:
 
-1. `docs/level2.md` — OPP2 protocol specification (authoritative)
-2. `docs/level1.md` — EFP1.1 over MQTT (Level 1 transport spec)
+1. Official `docs/level2.md` in https://github.com/OpenPiste/protocols — OPP2 protocol specification (authoritative)
+2. Official `docs/level1.md` in the same repo — EFP1.1 over MQTT (Level 1 transport spec)
 3. `src/Opp2Handler.h` and `src/Opp2Handler.cpp` — canonical state owner (SSOT)
 4. `src/CyranoHandler.h` and `src/CyranoHandler.cpp` — Cyrano protocol + push-based cache
 5. `src/FencingStateMachine.h` — FSM event definitions
@@ -639,5 +646,5 @@ Read in this order:
   ask before implementing.
 - Do not invent features not described in this file or the protocol spec.
 - Do not refactor opportunistically — only change what is in scope for the current task.
-- Reference the OPP2 spec (docs/level2.md) for any message-level questions.
+- Reference the official OPP2 spec (OpenPiste/protocols `docs/level2.md`) for any message-level questions.
 - If you find something that seems wrong in the existing code, note it — do not silently fix it.

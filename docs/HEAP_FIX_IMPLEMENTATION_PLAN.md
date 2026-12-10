@@ -362,7 +362,7 @@ decide on them today.
 
 - Confirm OPP2 JSON payloads are byte-identical (or at least schema-identical — same
   fields, same types) before/after, for every message type in `opp2_serialize.h` —
-  spot-check against `docs/level2.md`'s field definitions, since v6→v7 (or
+  spot-check against OpenPiste/protocols `OpenPiste/protocols level2.md`'s field definitions, since v6→v7 (or
   ArduinoJson→hand-rolled) could subtly change float formatting, escaping, or key
   ordering even when semantically equivalent. **Done** — captured a real boot +
   MQTT-boot-recovery + `Publish*()` cycle on hardware with logging temporarily enabled;

@@ -974,7 +974,7 @@ void Opp2Handler::ProcessUIEvents(uint32_t event) {
     }
     if (currentState != OPP2::ApparatusState::HALT &&
         currentState != OPP2::ApparatusState::ENDING) {
-      // END is only accepted in H (spec §13 / official §25.3). Ignored in:
+      // END is only accepted in H (level2.md §25.3). Ignored in:
       //  - W: after a reboot the referee presses BEGIN first (W→H), then END.
       //  - F/P: the referee stops the stopwatch first. This keeps the
       //    stopwatch stopped in E, so NAK→H is always consistent, and an
@@ -1220,7 +1220,7 @@ void Opp2Handler::ProcessIncomingControl(const OPP2::Control &msg) {
 }
 
 // Returns true if the current apparatus state is ENDING. ACK and NAK are only
-// valid in ENDING (spec §13); a late or duplicate one must not change state.
+// valid in ENDING (level2.md §25.8); a late or duplicate one must not change state.
 static bool isEnding(SemaphoreHandle_t mutex, const OPP2::SystemState &state,
                      const char *who) {
   bool ending = false;

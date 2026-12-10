@@ -106,7 +106,7 @@ private:
   bool m_lwtEnabled = false;
 
   std::string m_ca_cert;     // For TLS server verification (PEM format)
-  std::string m_client_cert; // Tier A (docs/level2.md §30.5) mTLS client certificate
+  std::string m_client_cert; // Tier A (OpenPiste/protocols level2.md §30.5) mTLS client certificate
   std::string m_client_key;  // and its matching private key — set via setTlsCerts()
 
   // esp-mqtt delivers any message larger than its internal buffer (default 1024

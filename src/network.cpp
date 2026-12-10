@@ -35,7 +35,7 @@ AsyncWebServer server(80);
 // Forward declaration for calibration HTML handler
 String getCalibrationHtml();
 
-// Tier A provisioning (docs/level2.md §30.5) — this device has no camera to scan a
+// Tier A provisioning (OpenPiste/protocols level2.md §30.5) — this device has no camera to scan a
 // QR with, unlike a phone-based Tier B scoresheet, so the operator-relayed ticket
 // code is entered here instead, on the device's own existing web server.
 String getProvisionHtml(const String &sentParam) {
