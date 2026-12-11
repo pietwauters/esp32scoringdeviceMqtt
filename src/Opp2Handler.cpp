@@ -967,9 +967,26 @@ void Opp2Handler::ProcessUIEvents(uint32_t event) {
     }
     break;
 
-  case UI_INPUT_CYRANO_BEGIN:
-    // BEGIN button: Change state WAITING → HALT, then send INFO
-    ESP_LOGI(OPP2_TAG, "[UI] BEGIN button pressed");
+  case UI_INPUT_CYRANO_BEGIN: {
+    // BEGIN (button, or remote/control BEGIN queued by
+    // ProcessIncomingControl): Waiting → Halt only, without starting the
+    // stopwatch; ignored in any other state (official level2.md §25.3,
+    // issue #21). Before, BEGIN in F gave H with the clock running, and in
+    // E it skipped ACK/NAK.
+    ESP_LOGI(OPP2_TAG, "[UI] BEGIN");
+    bool waiting = false;
+    if (xSemaphoreTakeRecursive(m_StateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      waiting =
+          (m_State.apparatus_state.state == OPP2::ApparatusState::WAITING);
+      xSemaphoreGiveRecursive(m_StateMutex);
+    } else {
+      ESP_LOGW(OPP2_TAG, "[MUTEX] UI_INPUT_CYRANO_BEGIN read timeout");
+      break;
+    }
+    if (!waiting) {
+      ESP_LOGW(OPP2_TAG, "[UI] BEGIN ignored: only accepted in Waiting");
+      break;
+    }
     {
       OPP2::ApparatusStateMsg newState;
       newState.state = OPP2::ApparatusState::HALT;
@@ -978,6 +995,7 @@ void Opp2Handler::ProcessUIEvents(uint32_t event) {
     notify(
         EVENT_CYRANO_STATE_UNLOCKED); // Unlock FSM (separate from state change)
     break;
+  }
 
   case UI_INPUT_CYRANO_END: {
     ESP_LOGI(OPP2_TAG, "[UI] END button pressed");
@@ -1193,17 +1211,21 @@ void Opp2Handler::ProcessIncomingControl(const OPP2::Control &msg) {
     break;
 
   case OPP2::Command::BEGIN:
-    // Remote control: start bout
+    // Remote control BEGIN: exactly the BEGIN button (Waiting → Halt only;
+    // level2.md §25.3, issue #21). Queued to the UI event task, the same
+    // path a button press takes.
     ESP_LOGI(OPP2_TAG, "[OPP2] BEGIN command (remote control)");
-    // TODO: Map to appropriate FencingStateMachine event
-    // notify(EVENT_UI_INPUT | UI_INPUT_BEGIN);
+    update((UDPIOHandler *)nullptr, EVENT_UI_INPUT | UI_INPUT_CYRANO_BEGIN);
     break;
 
   case OPP2::Command::HALT:
-    // Remote control: halt bout
+    // Remote control HALT: stop the stopwatch, as the stop button. The FSM
+    // decides (F → H; during a break the bout state stays P; no effect when
+    // the clock is already stopped). level2.md §25.3, issue #21.
     ESP_LOGI(OPP2_TAG, "[OPP2] HALT command (remote control)");
-    // TODO: Map to appropriate FencingStateMachine event
-    // notify(EVENT_UI_INPUT | UI_INPUT_HALT);
+    if (m_pFSM)
+      m_pFSM->update((UDPIOHandler *)nullptr,
+                     EVENT_UI_INPUT | UI_INPUT_STOP_TIMER);
     break;
 
   case OPP2::Command::RESET:
