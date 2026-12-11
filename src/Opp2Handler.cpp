@@ -2854,8 +2854,11 @@ bool Opp2Handler::fencersEqual(const OPP2::Fencers &a, const OPP2::Fencers &b) {
          personEqual(a.left.coach, b.left.coach) &&
          personEqual(a.right.fencer, b.right.fencer) &&
          personEqual(a.right.coach, b.right.coach) &&
-         personEqual(a.referee, b.referee) &&
-         personEqual(a.video_official, b.video_official);
+         strcmp(a.left.club, b.left.club) == 0 &&
+         strcmp(a.left.club_abbr, b.left.club_abbr) == 0 &&
+         strcmp(a.right.club, b.right.club) == 0 &&
+         strcmp(a.right.club_abbr, b.right.club_abbr) == 0 &&
+         personEqual(a.referee, b.referee);
 }
 
 bool Opp2Handler::matchEqual(const OPP2::Match &a, const OPP2::Match &b) {
