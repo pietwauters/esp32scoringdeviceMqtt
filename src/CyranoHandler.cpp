@@ -198,13 +198,16 @@ void CyranoHandler::SendInfoMessage() {
                                           CyranoBroadcastPort,
                                           TCPIP_ADAPTER_IF_STA);
 
-  // Level 1: mirror raw EFP1.1 payload to MQTT
+  // Level 1: mirror raw EFP1.1 payload to MQTT. INFO is retained so a
+  // late-joining subscriber gets the current state; NEXT/PREV are published
+  // non-retained, which leaves this retained INFO in place (official
+  // level1.md §4.6/§5, issue #16).
   if (mqttClient.isConnected()) {
     char efp1Topic[64];
     char pisteId[OPP2::PISTE_ID_MAX];
     Opp2Handler::getInstance().getPisteId(pisteId);
     snprintf(efp1Topic, sizeof(efp1Topic), "openpiste/%s/apparatus/efp1", pisteId);
-    mqttClient.publish(efp1Topic, 0, false, pCyranoMsg, cyranoLen);
+    mqttClient.publish(efp1Topic, 0, true, pCyranoMsg, cyranoLen);
   }
 
   return;
