@@ -166,6 +166,26 @@ void CyranoHandler::ClearOnACK() {
   // Clearing is handled when software sends new fencer data via DISP
 }
 
+// Level 1: mirror the raw EFP1.1 INFO to MQTT. Retained, so the broker
+// holds the current INFO for late-joining subscribers; published only when
+// the content changes (state change or DISP), not on HELLO replies or the
+// 17 s periodic resend, which add nothing to a retained topic (issue #11).
+// NEXT/PREV are published non-retained, which leaves this retained INFO in
+// place (official level1.md §4.6/§5, issue #16).
+static void PublishInfoToMqtt(const char *msg, size_t len) {
+  if (!mqttClient.isConnected())
+    return;
+  char efp1Topic[64];
+  char pisteId[OPP2::PISTE_ID_MAX];
+  Opp2Handler::getInstance().getPisteId(pisteId);
+  snprintf(efp1Topic, sizeof(efp1Topic), "openpiste/%s/apparatus/efp1",
+           pisteId);
+  mqttClient.publish(efp1Topic, 0, true, msg, len);
+}
+
+// Sends INFO over UDP: unicast to the CMS and, if enabled, broadcast. The
+// MQTT mirror is separate (PublishInfoToMqtt), so periodic resends and HELLO
+// replies don't republish an unchanged retained message.
 void CyranoHandler::SendInfoMessage() {
   if (!bOKToSend)
     return;
@@ -190,25 +210,20 @@ void CyranoHandler::SendInfoMessage() {
   const char *pCyranoMsg = m_CachedCyranoString;
   size_t cyranoLen = strlen(m_CachedCyranoString);
 
-  CyranoHandlerudpRcv.writeTo((uint8_t *)pCyranoMsg, cyranoLen,
-                              SoftwareIPAddress(), CyranoPort,
-                              TCPIP_ADAPTER_IF_STA);
+  // Unicast only while the CMS is live (a HELLO within the last 40 s). A
+  // silent CMS stops getting INFO at its old address, which may by now be
+  // another machine or software that moved this piste elsewhere (issue
+  // #11). The next HELLO is answered with an INFO, so it resyncs at once.
+  // Broadcast keeps going regardless, for repeaters and displays while the
+  // CMS is briefly away (bOKToSend stays set for that reason).
+  if (bSoftwareIsLive)
+    CyranoHandlerudpRcv.writeTo((uint8_t *)pCyranoMsg, cyranoLen,
+                                SoftwareIPAddress(), CyranoPort,
+                                TCPIP_ADAPTER_IF_STA);
   if (kCyranoBroadcastEnabled)
     CyranoHandlerudpBroadcast.broadcastTo((uint8_t *)pCyranoMsg, cyranoLen,
                                           CyranoBroadcastPort,
                                           TCPIP_ADAPTER_IF_STA);
-
-  // Level 1: mirror raw EFP1.1 payload to MQTT. INFO is retained so a
-  // late-joining subscriber gets the current state; NEXT/PREV are published
-  // non-retained, which leaves this retained INFO in place (official
-  // level1.md §4.6/§5, issue #16).
-  if (mqttClient.isConnected()) {
-    char efp1Topic[64];
-    char pisteId[OPP2::PISTE_ID_MAX];
-    Opp2Handler::getInstance().getPisteId(pisteId);
-    snprintf(efp1Topic, sizeof(efp1Topic), "openpiste/%s/apparatus/efp1", pisteId);
-    mqttClient.publish(efp1Topic, 0, true, pCyranoMsg, cyranoLen);
-  }
 
   return;
 }
@@ -252,6 +267,8 @@ void CyranoHandler::ProcessMessageFromSoftware(const EFP1Message &input,
     Opp2Handler::getInstance().updateFromCyranoMessage(input, apparatusState);
     StateChanged(EVENT_CYRANO_STATE_LOCKED); // Lock FSM — only BEGIN can unlock
     SendInfoMessage();                       // Reply to CMS with current state
+    if (bOKToSend && m_CachedStatusValid)    // DISP changed the content
+      PublishInfoToMqtt(m_CachedCyranoString, strlen(m_CachedCyranoString));
   } break;
 
   case ACK:
@@ -286,6 +303,9 @@ void CyranoHandler::update(Opp2Handler *subject, uint32_t eventtype) {
     // Send INFO message with current state -- SendInfoMessage() itself
     // logs, only once it knows it's actually past the bOKToSend gate.
     SendInfoMessage();
+    // A state change: the only INFO (besides DISP) that goes to MQTT.
+    if (bOKToSend && m_CachedStatusValid)
+      PublishInfoToMqtt(m_CachedCyranoString, strlen(m_CachedCyranoString));
     break;
 
   case EVENT_CYRANO_SEND_NEXT:
