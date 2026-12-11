@@ -174,6 +174,8 @@ cd esp32scoringdeviceMqtt
 
 **Note for developers:** The build process automatically patches ESP-IDF's `esp_timer.c` to allow configurable core assignment for the timer task. This happens transparently via `patch_esp_timer.py` during the pre-build phase — no manual intervention required. The patch enables optimal sensor performance by isolating the high-frequency timer task to a dedicated core, separate from WiFi and network processing. If the patch fails (rare, usually due to ESP-IDF version differences), see [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md#troubleshooting-patch-fails-to-apply) for manual patching instructions.
 
+**Python 3.12 or newer:** the pinned platform (`espressif32@6.5.0`, ESP-IDF 4.4) still imports `pkg_resources`, which recent `setuptools` no longer provides. If the build stops with `ModuleNotFoundError: No module named 'pkg_resources'`, run PlatformIO on Python 3.11 with `setuptools<81`. This is a limitation of the pinned platform, not of this project.
+
 ### First use
 
 Flash the firmware and power up the device — it will work straight away with sensible defaults. No configuration required to get started.

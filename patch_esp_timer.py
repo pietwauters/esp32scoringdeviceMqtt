@@ -65,26 +65,33 @@ def apply_patch(file_path):
     with open(file_path, 'r', encoding='utf-8') as f:
         content = f.read()
     
+    # The core argument as written in the different ESP-IDF versions:
+    # 0/1, tskNO_AFFINITY, PRO_CPU_NUM/APP_CPU_NUM (ESP-IDF 4.4.x, e.g. 4.4.6
+    # in framework-espidf 3.40406, pinned via espressif32@6.5.0) or a
+    # CONFIG_* option (5.x). PRO_CPU_NUM was missing, so a fresh install
+    # failed here (issue #5); machines patched earlier never reached it.
+    core = r'([01]|tskNO_AFFINITY|PRO_CPU_NUM|APP_CPU_NUM|CONFIG_\w+)'
+
     # Try multiple patterns to handle different ESP-IDF versions
     patterns = [
         # Pattern 1: Multi-line format with explicit variable assignment
         # int ret = xTaskCreatePinnedToCore(&timer_task, "esp_timer",
         #         ESP_TASK_TIMER_STACK, NULL, ESP_TASK_TIMER_PRIO, &s_timer_task, 0);
-        (r'([ \t]*(?:int|BaseType_t)\s+\w+\s*=\s*xTaskCreatePinnedToCore\s*\(\s*&timer_task\s*,\s*"esp_timer"\s*,\s*\n?\s*ESP_TASK_TIMER_STACK\s*,\s*NULL\s*,\s*ESP_TASK_TIMER_PRIO\s*,\s*&s_timer_task\s*,\s*)([01]|tskNO_AFFINITY|CONFIG_\w+)(\s*\)\s*;)',
+        (r'([ \t]*(?:int|BaseType_t)\s+\w+\s*=\s*xTaskCreatePinnedToCore\s*\(\s*&timer_task\s*,\s*"esp_timer"\s*,\s*\n?\s*ESP_TASK_TIMER_STACK\s*,\s*NULL\s*,\s*ESP_TASK_TIMER_PRIO\s*,\s*&s_timer_task\s*,\s*)' + core + r'(\s*\)\s*;)',
          'multiline_explicit'),
         
         # Pattern 2: Single line format
         # xTaskCreatePinnedToCore(&timer_task, "esp_timer", ESP_TASK_TIMER_STACK, NULL, ESP_TASK_TIMER_PRIO, &s_timer_task, 0);
-        (r'(xTaskCreatePinnedToCore\s*\(\s*&timer_task\s*,\s*"esp_timer"\s*,\s*ESP_TASK_TIMER_STACK\s*,\s*NULL\s*,\s*ESP_TASK_TIMER_PRIO\s*,\s*&s_timer_task\s*,\s*)([01]|tskNO_AFFINITY|CONFIG_\w+)(\s*\)\s*;)',
+        (r'(xTaskCreatePinnedToCore\s*\(\s*&timer_task\s*,\s*"esp_timer"\s*,\s*ESP_TASK_TIMER_STACK\s*,\s*NULL\s*,\s*ESP_TASK_TIMER_PRIO\s*,\s*&s_timer_task\s*,\s*)' + core + r'(\s*\)\s*;)',
          'singleline'),
         
         # Pattern 3: More flexible - just look for s_timer_task with a core parameter
         # Matches any xTaskCreatePinnedToCore with s_timer_task and a simple core value
-        (r'(xTaskCreatePinnedToCore\s*\([^)]*&s_timer_task\s*,\s*)([01]|tskNO_AFFINITY|CONFIG_\w+)(\s*\)\s*;)',
+        (r'(xTaskCreatePinnedToCore\s*\([^)]*&s_timer_task\s*,\s*)' + core + r'(\s*\)\s*;)',
          'flexible'),
         
         # Pattern 4: Even more flexible - capture everything between function name and last parameter
-        (r'(xTaskCreatePinnedToCore\s*\([^,]+,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*&s_timer_task\s*,\s*)([01]|tskNO_AFFINITY|CONFIG_\w+)(\s*\))',
+        (r'(xTaskCreatePinnedToCore\s*\([^,]+,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*&s_timer_task\s*,\s*)' + core + r'(\s*\))',
          'very_flexible'),
     ]
     
