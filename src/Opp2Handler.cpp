@@ -1638,10 +1638,12 @@ void Opp2Handler::update(FencingStateMachine *subject, uint32_t eventtype) {
       break;
     }
     score.left.black_card = (event_data != 0);
+    // The black card excludes the fencer who received it (issue #1: this
+    // set the opposite side's status).
     if (event_data) {
-      score.right.status = OPP2::FencerStatus::EXCLUSION;
+      score.left.status = OPP2::FencerStatus::EXCLUSION;
     } else {
-      score.right.status = OPP2::FencerStatus::UNDEFINED;
+      score.left.status = OPP2::FencerStatus::UNDEFINED;
     }
     updateScoreInternal(score);
   }
@@ -1659,10 +1661,11 @@ void Opp2Handler::update(FencingStateMachine *subject, uint32_t eventtype) {
       break;
     }
     score.right.black_card = (event_data != 0);
+    // The black card excludes the fencer who received it (issue #1).
     if (event_data) {
-      score.left.status = OPP2::FencerStatus::EXCLUSION;
+      score.right.status = OPP2::FencerStatus::EXCLUSION;
     } else {
-      score.left.status = OPP2::FencerStatus::UNDEFINED;
+      score.right.status = OPP2::FencerStatus::UNDEFINED;
     }
     updateScoreInternal(score);
   }
