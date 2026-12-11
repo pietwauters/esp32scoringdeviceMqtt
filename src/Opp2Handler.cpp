@@ -7,6 +7,7 @@
 // #define LOG_LOCAL_LEVEL ESP_LOG_INFO
 
 #include "Opp2Handler.h"
+#include "version.h"
 #include "AbsoluteTime.h"
 #include "BrokerDiscovery.h"
 #include "CyranoHandler.h"
@@ -494,7 +495,10 @@ void Opp2Handler::PublishConnection(bool online) {
       strncpy(m_State.connection.device, "ESP32-Scoring",
               sizeof(m_State.connection.device) - 1);
       m_State.connection.fw_version_present = true;
-      strncpy(m_State.connection.fw_version, "1.0.0",
+      // Real build version (git describe, generated into version.h by
+      // CMakeLists.txt), e.g. "v3.1.10-16-g4bb5a89"; was hard-coded
+      // "1.0.0" (issue #22). strncpy truncates safely to 31 chars.
+      strncpy(m_State.connection.fw_version, APP_VERSION,
               sizeof(m_State.connection.fw_version) - 1);
     }
     snap = m_State.connection;
