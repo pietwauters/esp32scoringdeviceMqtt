@@ -29,11 +29,8 @@ endfunction()
 # Generate initial version header at configuration time
 update_version_header()
 
-# Create a target that always runs to update version
-add_custom_target(update_version_always ALL
-    COMMAND ${CMAKE_COMMAND} -E echo "Updating version header..."
-    COMMAND ${CMAKE_COMMAND} -DVERSION_HEADER_PATH=${VERSION_HEADER_PATH} -DSOURCE_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/update_version.cmake
-    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-    COMMENT "Updating version header from git"
-    VERBATIM
-)
+# Refreshing version.h on every build is done by the PlatformIO pre-build
+# script update_version.py (issue #26): PlatformIO only uses CMake to
+# configure, so a custom target here never runs. (The old
+# update_version_always target also pointed at a non-existent
+# update_version.cmake.)
