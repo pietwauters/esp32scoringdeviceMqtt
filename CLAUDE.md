@@ -72,10 +72,16 @@ software will be active at a time — either Cyrano-based or OPP2-based, never b
 topic structure in the official `level2.md` is authoritative. Do not deviate from it.
 
 > **"The spec" always means the official OpenPiste/protocols repo.** When the user asks
-> to update the spec, change it there: branch from `origin/main` (local clone:
-> `~/prototemp/protocols`) and open a PR, which the user merges. Never re-add spec
-> copies to this repo — local copies drifted out of sync and were removed 2026-12-10.
+> to update the spec, change it there and open a PR, which the user merges. Never re-add
+> spec copies to this repo — local copies drifted out of sync and were removed 2026-12-10.
 > Section numbers in comments refer to the official documents.
+>
+> **No local clone of the spec** (decided by the user 2026-12-11). Always read the
+> documents from `main` on GitHub, e.g.
+> `gh api -H "Accept: application/vnd.github.raw" "repos/OpenPiste/protocols/contents/docs/level2.md?ref=main"`.
+> Make changes through the GitHub API: create a branch from the current `main`, commit
+> the edited files to it, open the PR. Edited files only live in the session's
+> temporary directory until they are committed.
 
 ---
 
