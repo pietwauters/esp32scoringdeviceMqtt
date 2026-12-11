@@ -337,10 +337,22 @@ void Opp2Handler::OnMqttConnectStatic(bool sessionPresent) {
 
   ESP_LOGI(OPP2_TAG, "[OPP2] Current piste_id: '%s'", handler.m_State.piste_id);
 
-  snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/software/#",
-           handler.m_State.piste_id);
-  mqttClient.subscribe(topicBuf, 1);
-  ESP_LOGI(OPP2_TAG, "[OPP2] *** SUBSCRIBING TO: %s ***", topicBuf);
+  // Only the software/* topics the apparatus consumes -- not software/#.
+  // software/record (level2.md §17: "The apparatus does not subscribe to
+  // this topic") is retained and often 3-8 KB (a full pool or DE slot);
+  // with the wildcard the broker pushed it here, and the MQTT client
+  // reserved a buffer of that size before the dispatcher dropped it --
+  // a bad_alloc risk on this heap (issue #2). lights and state are not
+  // defined for software in the spec but are handled here, so kept.
+  static const char *const kSoftwareTopics[] = {
+      "connection", "fencers", "match", "score", "clock",
+      "uw2f",       "control", "lights", "state", "efp1"};
+  for (const char *t : kSoftwareTopics) {
+    snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/software/%s",
+             handler.m_State.piste_id, t);
+    mqttClient.subscribe(topicBuf, 1);
+    ESP_LOGI(OPP2_TAG, "[OPP2] Subscribed to %s", topicBuf);
+  }
 
   snprintf(topicBuf, sizeof(topicBuf), "openpiste/%s/remote/#",
            handler.m_State.piste_id);
