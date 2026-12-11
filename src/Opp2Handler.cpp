@@ -2003,6 +2003,18 @@ void Opp2Handler::CheckConnection() {
 // ZERO-COPY Cyrano Update (Phase 6 stack safety)
 // ────────────────────────────────────────────────────────────────────────────
 
+// OPP2 priority → FSM priority (EVENT_PRIO data: 1 = left, 2 = right).
+static Priority_t toFsmPriority(OPP2::Priority p) {
+  switch (p) {
+  case OPP2::Priority::LEFT:
+    return PRIO_LEFT;
+  case OPP2::Priority::RIGHT:
+    return PRIO_RIGHT;
+  default:
+    return NO_PRIO;
+  }
+}
+
 // Number of periods for a bout from what the CMS sent (official level2.md
 // §16). Only what the CMS left out is derived; the box's own setting is the
 // last resort. EFP1.1 DISP has no periods field and doesn't say pool vs DE,
@@ -2054,6 +2066,8 @@ bool Opp2Handler::updateFromCyranoMessage(
   uint8_t snapRcLeft = 0, snapRcRight = 0;
   uint32_t snapClockMs = 0;
   weapon_t snapWeapon = UNKNOWN;
+  Priority_t snapPrio = NO_PRIO;
+  uint8_t snapPCardLeft = 0, snapPCardRight = 0;
   bool snapFormat = false; // DISP carried RoundNumber and/or CompetitionType
   uint8_t snapPeriods = 0, snapRound = 1;
   bool snapTeam = false;
@@ -2267,6 +2281,9 @@ bool Opp2Handler::updateFromCyranoMessage(
     snapRcLeft = m_State.score.left.red_cards;
     snapRcRight = m_State.score.right.red_cards;
     snapClockMs = m_State.clock.time_ms;
+    snapPrio = toFsmPriority(m_State.score.priority);
+    snapPCardLeft = m_State.uw2f.left.p_card;
+    snapPCardRight = m_State.uw2f.right.p_card;
     // Match format: the DISP overrides the box (round taken over as the
     // current period, number of periods derived from CompetitionType).
     if (m_pFSM && (!EFP1FieldEmpty(EFP1Input.Get(RoundNumber)) ||
@@ -2357,6 +2374,12 @@ bool Opp2Handler::updateFromCyranoMessage(
     m_pFSM->SetClockFromMs(snapClockMs);
     if (snapWeapon != UNKNOWN)
       m_pFSM->SetMachineWeapon(snapWeapon);
+    // Priority and P-cards as well (same gap as issue #4 on the Cyrano side).
+    // Setters only, like the rest of this sync: this runs in cyrano_rx
+    // (stack high-water mark not measured), so no FSM event fan-out here.
+    m_pFSM->SetPriority(snapPrio);
+    m_pFSM->SetPCardLeft(snapPCardLeft);
+    m_pFSM->SetPCardRight(snapPCardRight);
   }
 
   return true;
@@ -2796,6 +2819,12 @@ bool Opp2Handler::updateScoreExternal(const OPP2::Score &score,
       m_pFSM->SetYellowCardRight(score.right.yellow_card ? 1 : 0);
       m_pFSM->SetRedCardLeft(score.left.red_cards);
       m_pFSM->SetRedCardRight(score.right.red_cards);
+      // Priority too, or the FSM keeps the previous bout's priority and
+      // writes it back on its next event (issue #4). The event also updates
+      // the apparatus's own displays.
+      Priority_t prio = toFsmPriority(score.priority);
+      m_pFSM->SetPriority(prio);
+      m_pFSM->StateChanged(EVENT_PRIO | prio);
     }
   }
 
@@ -2906,6 +2935,19 @@ bool Opp2Handler::updateUW2FExternal(const OPP2::UW2F &uw2f,
     PublishUW2F();
     PushCachedStatusToCyrano();
     notify(EVENT_CYRANO_SEND_INFO);
+    // Sync the FSM (issue #4), as boot recovery does: otherwise it keeps the
+    // previous P-cards / passivity timer and writes them back on its next
+    // event. The events also update the apparatus's own displays.
+    if (m_pFSM) {
+      m_pFSM->SetUW2FSecondsFromMs(uw2f.time_ms);
+      m_pFSM->SetPCardLeft(uw2f.left.p_card);
+      m_pFSM->SetPCardRight(uw2f.right.p_card);
+      m_pFSM->StateChanged(EVENT_P_CARD | uw2f.left.p_card |
+                           (uw2f.right.p_card << 8));
+      uint32_t uw2fSec = uw2f.time_ms / 1000;
+      m_pFSM->StateChanged(EVENT_UW2F_TIMER | (uw2fSec / 60) << 16 |
+                           (uw2fSec % 60) << 8);
+    }
   }
 
   return true;
