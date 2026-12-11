@@ -42,6 +42,13 @@ static bool s_bBootRecoveryActive =
     false; // true during the 1000ms recovery window
 static uint32_t s_BootRecoveryStartMs = 0; // millis() when the window opened
 
+// software/connection tracking (official level2.md §9, §25.3; issue #19).
+// Set from the MQTT task (dispatcher), consumed in CheckConnection(): the
+// reaction waits until the boot recovery window has closed, so "is a match
+// loaded?" is answered on the restored state.
+static volatile bool s_bSoftwareOnline = false;        // last seen online flag
+static volatile bool s_bSoftwareOnlinePending = false; // offline->online seen
+
 // Own retained topics read back during the boot recovery window. One list
 // for both the subscribe (window opens) and the unsubscribe (window closes)
 // so the two can never drift apart. Staying subscribed after recovery made
@@ -202,6 +209,16 @@ void Opp2Handler::Begin() {
     // Control commands (ACK/NAK/BEGIN/HALT/RESET) trigger actions, not state
     // updates They're allowed from OPP2 regardless of active input protocol
     ProcessIncomingControl(msg);
+  };
+
+  m_Dispatcher.onConnection = [](const OPP2::Topic &topic,
+                                 const OPP2::Connection &msg) {
+    if (topic.publisher != OPP2::Publisher::SOFTWARE)
+      return;
+    ESP_LOGI(OPP2_TAG, "[OPP2] software/connection online=%d", msg.online);
+    if (msg.online && !s_bSoftwareOnline)
+      s_bSoftwareOnlinePending = true; // react in CheckConnection()
+    s_bSoftwareOnline = msg.online;
   };
 
   m_Dispatcher.onFencers = [this](const OPP2::Topic &topic,
@@ -1781,6 +1798,10 @@ void Opp2Handler::CheckConnection() {
     // Lost connection
     ESP_LOGW(OPP2_TAG, "[OPP2] MQTT connection lost");
     m_bConnected = false;
+    // The CMS may restart while we're away; the retained software/connection
+    // delivered on reconnect then counts as "software came online" again.
+    s_bSoftwareOnline = false;
+    s_bSoftwareOnlinePending = false;
     m_bConnectionAttempted = false;
   } else if (!mqttClient.isConnected() && !m_bConnected) {
     // Still not connected
@@ -1899,6 +1920,56 @@ void Opp2Handler::CheckConnection() {
     PushCachedStatusToCyrano();
     notify(EVENT_CYRANO_STATE_W);
     notify(EVENT_CYRANO_SEND_INFO);
+  }
+
+  // Software came online (official level2.md §25.3, issue #19): publish all
+  // current state topics in full; in Waiting with no match loaded, also ask
+  // for one with apparatus/control NEXT. Deferred until the boot recovery
+  // window has closed, so a match restored from the broker counts as loaded.
+  if (s_bSoftwareOnlinePending && !s_bBootRecoveryActive &&
+      mqttClient.isConnected()) {
+    s_bSoftwareOnlinePending = false;
+
+    bool waiting = false, matchLoaded = true;
+    if (xSemaphoreTakeRecursive(m_StateMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+      waiting = (m_State.apparatus_state.state ==
+                 OPP2::ApparatusState::WAITING);
+      const OPP2::Fencers &f = m_State.fencers;
+      matchLoaded = f.left.fencer.id[0] || f.left.fencer.name[0] ||
+                    f.right.fencer.id[0] || f.right.fencer.name[0];
+      xSemaphoreGiveRecursive(m_StateMutex);
+    } else {
+      ESP_LOGW(OPP2_TAG, "[MUTEX] software online: state read timeout");
+    }
+
+    ESP_LOGI(OPP2_TAG, "[OPP2] Software online: republishing state");
+    PublishApparatusState();
+    PublishScore();
+    PublishLights();
+    PublishClock();
+    PublishUW2F();
+    PublishMatch();
+    PublishFencers();
+
+    // Not while a Cyrano CMS owns the piste: the NEXT would go to an OPP2
+    // CMS that isn't driving this bout. Read-only check; isProtocolAllowed()
+    // would lock the protocol to OPP2 as a side effect.
+    bool cyranoOwns = m_AutoDetectProtocol
+                          ? (m_ActiveInputProtocol == InputProtocol::CYRANO)
+                          : (m_ActiveInputProtocol != InputProtocol::OPP2);
+    if (waiting && !matchLoaded && !cyranoOwns) {
+      OPP2::Control ctrl;
+      ctrl.seq = NextSeq();
+      ctrl.ts = CreateTimestamp();
+      ctrl.command = OPP2::Command::NEXT;
+      char payloadBuf[160];
+      char topicBuf[64];
+      OPP2::Serializer::serialize(ctrl, payloadBuf, sizeof(payloadBuf));
+      BuildTopic(OPP2::MessageType::CONTROL, topicBuf, sizeof(topicBuf));
+      EnqueueControlPublish(topicBuf, 1, false, payloadBuf);
+      ESP_LOGI(OPP2_TAG, "[OPP2] No match loaded: queued control NEXT to %s",
+               topicBuf);
+    }
   }
 }
 
