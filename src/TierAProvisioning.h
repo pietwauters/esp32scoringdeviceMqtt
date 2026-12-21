@@ -1,5 +1,5 @@
 // Copyright (c) Piet Wauters 2026 <piet.wauters@gmail.com>
-// Tier A (certificate-based) provisioning, OpenPiste/protocols level2.md §30.5. Generates this
+// Tier A (certificate-based) provisioning, OpenPiste/protocols deployment.md §8. Generates this
 // device's own keypair + CSR locally (the private key never leaves the device),
 // exchanges it for a signed certificate over MQTT, and persists both for future
 // mTLS connections to the broker. See Atlas's services/provisioning.js for the
@@ -8,6 +8,12 @@
 #define TIER_A_PROVISIONING_H
 #include "Singleton.h"
 #include <string>
+
+// Reserved topics of the deployment (deployment.md §3). The response is followed by this
+// device's id. Only the authenticator may publish under _system/authenticator/.
+constexpr char TIER_A_REQUEST_TOPIC[] = "openpiste/_system/provision/request";
+constexpr char TIER_A_RESPONSE_PREFIX[] =
+    "openpiste/_system/authenticator/response/";
 
 class TierAProvisioning : public SingletonMixin<TierAProvisioning> {
 public:
@@ -38,7 +44,7 @@ public:
   void LoadStoredCertsIntoClient();
 
   // Generates a fresh EC keypair + CSR, subscribes to this device's own response
-  // topic, and publishes the _provision/request. `role` is one of
+  // topic, and publishes the provisioning request. `role` is one of
   // apparatus|scoresheet|remote|var. Returns false immediately on a local error
   // (e.g. key generation failure); the actual grant/deny arrives later via
   // HandleResponse(), asynchronously.
@@ -46,7 +52,7 @@ public:
                           const char *deviceLabel = nullptr);
 
   // Called by Opp2Handler::OnMqttMessageStatic when a message arrives on this
-  // device's openpiste/_provision/response/{device_id} topic. On a grant, this
+  // device's response topic (TIER_A_RESPONSE_PREFIX + device_id). On a grant, this
   // applies the certificate to the MQTT client and stages a reconnect — it does
   // NOT perform the reconnect itself. See ApplyReconnectIfPending().
   void HandleResponse(const char *payload, size_t length);

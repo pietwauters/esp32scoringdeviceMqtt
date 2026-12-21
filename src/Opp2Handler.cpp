@@ -387,12 +387,13 @@ void Opp2Handler::OnMqttMessageStatic(const char *topic, const char *payload,
   // Route based on topic prefix
   if (strncmp(topic, "openpiste/", 10) == 0) {
 
-    // Tier A provisioning (docs/level2.md §30.5) — reserved, non-piste-scoped
-    // topic (openpiste/_provision/response/{device_id}). Doesn't fit the
-    // opp2-library's Dispatcher (hard 4-segment openpiste/{piste}/{publisher}/
-    // {type} requirement), so it's special-cased here, ahead of everything
-    // below.
-    if (strstr(topic, "/_provision/response/") != nullptr) {
+    // Tier A provisioning (deployment.md §3, §8) — reserved, non-piste-scoped
+    // topic (openpiste/_system/authenticator/response/{device_id}). Doesn't fit
+    // the opp2-library's Dispatcher (hard 4-segment openpiste/{piste}/
+    // {publisher}/{type} requirement), so it's special-cased here, ahead of
+    // everything below.
+    if (strncmp(topic, TIER_A_RESPONSE_PREFIX,
+                sizeof(TIER_A_RESPONSE_PREFIX) - 1) == 0) {
       TierAProvisioning::getInstance().HandleResponse(payload, length);
       return;
     }

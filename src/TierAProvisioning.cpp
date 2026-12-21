@@ -185,7 +185,7 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
   }
 
   std::string deviceId = GetOrCreateDeviceId();
-  std::string responseTopic = "openpiste/_provision/response/" + deviceId;
+  std::string responseTopic = TIER_A_RESPONSE_PREFIX + deviceId;
   mqttClient.subscribe(responseTopic.c_str(), 1);
 
   // DynamicJsonDocument (heap), not StaticJsonDocument<N> (stack) -- this
@@ -210,7 +210,7 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
 
   std::string payload;
   serializeJson(doc, payload);
-  mqttClient.publish("openpiste/_provision/request", 1, false, payload.c_str());
+  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, payload.c_str());
   m_requestPending = true;
   m_requestSentAtMs = now;
   ESP_LOGI(TAG,
