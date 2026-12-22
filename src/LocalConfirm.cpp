@@ -70,8 +70,16 @@ StartResult Start(Action action) {
     s_state.everStarted = true;
   }
   portEXIT_CRITICAL(&s_lock);
-  if (result == StartResult::Started)
-    ESP_LOGI(TAG, "confirmation code shown for action %d", (int)action);
+  if (result == StartResult::Started) {
+    // Also on the serial port: boards without displays, and reading it there
+    // needs a cable at the box as well. (ESP_LOGx is silenced in this build.)
+    uint16_t code;
+    portENTER_CRITICAL(&s_lock);
+    code = s_state.code;
+    portEXIT_CRITICAL(&s_lock);
+    Serial.printf("\n*** Confirmation code: %04u (valid %u s) ***\n", code,
+                  (unsigned)(CODE_VALID_MS / 1000));
+  }
   return result;
 }
 
@@ -101,6 +109,10 @@ ConfirmResult Confirm(Action action, const char *code) {
   }
   portEXIT_CRITICAL(&s_lock);
   ESP_LOGI(TAG, "confirmation for action %d: %d", (int)action, (int)result);
+  Serial.printf("Confirmation: %s\n", result == ConfirmResult::Ok      ? "OK"
+                                       : result == ConfirmResult::Wrong ? "wrong code"
+                                       : result == ConfirmResult::Failed ? "wrong code, cancelled"
+                                                                         : "no code active");
   return result;
 }
 
@@ -146,6 +158,7 @@ void Service(TimeScoreDisplay *display, WS2812B_LedStrip *strip) {
     portEXIT_CRITICAL(&s_lock);
     if (runAction(st.action)) {
       ESP_LOGI(TAG, "action done, rebooting");
+      Serial.println("Credentials discarded, rebooting");
       delay(200);
       ESP.restart();
     }
