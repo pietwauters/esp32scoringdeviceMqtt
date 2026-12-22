@@ -252,7 +252,19 @@ String getCalibrationHtml() {
   // Read calibration from NVS using ResistorDividerCalibrator
   ResistorDividerCalibrator calibrator;
   calibrator.load_calibration_from_nvs();
-  String html = "<html><head><title>ADC Calibration</title></head><body>";
+  // Same look and Back link as /provision and /settings.
+  String html = "<html><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+                "<title>ADC Calibration</title>"
+                "<link rel='stylesheet' type='text/css' href='/style.css'>"
+                "<style>body{margin:0;padding:12px;background:#0d0d0d;color:#fff;"
+                "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+                "Arial,sans-serif}.atlas-panel{max-width:480px;margin:0 auto}"
+                ".atlas-btn{display:block;width:80%;margin:12px auto;"
+                "padding:14px;background:#17375E;color:#fff;border:none;"
+                "border-radius:12px;font-size:16px;text-align:center;"
+                "text-decoration:none;box-sizing:border-box}</style>"
+                "</head><body><div class='atlas-panel'>";
   html += "<h2>ADC Calibration Parameters</h2>";
   html += "<ul>";
   html +=
@@ -266,7 +278,8 @@ String getCalibrationHtml() {
   html +=
       "<li><b>CalVersion:</b> " + String(calibrator.get_CalVersion()) + "</li>";
   html += "</ul>";
-  html += "</body></html>";
+  html += "<a class='atlas-btn atlas-wide' href='/'>&larr; Back</a>";
+  html += "</div></body></html>";
   return html;
 }
 /**
