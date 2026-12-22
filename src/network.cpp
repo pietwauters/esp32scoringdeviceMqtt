@@ -3,6 +3,7 @@
 #include "AbsoluteTime.h"
 #include "AsyncUDP.h"
 #include "FlashWriteGuard.h"
+#include "LocalConfirm.h"
 #include "MDNSResolver.h"
 #include "TierAProvisioning.h"
 #include "WiFiConnect.h"
@@ -38,7 +39,7 @@ String getCalibrationHtml();
 // Tier A provisioning (OpenPiste/protocols level2.md §30.5) — this device has no camera to scan a
 // QR with, unlike a phone-based Tier B scoresheet, so the operator-relayed ticket
 // code is entered here instead, on the device's own existing web server.
-String getProvisionHtml(const String &sentParam) {
+String getProvisionHtml(const String &sentParam, const String &forgetParam) {
   bool has = TierAProvisioning::getInstance().HasCertificate();
   String html = "<html><head><meta charset='utf-8'>"
                 "<title>Tier A Provisioning</title></head><body>";
@@ -83,6 +84,39 @@ String getProvisionHtml(const String &sentParam) {
           "result over MQTT &mdash; this page only sends the ticket code, then "
           "reloads to show the outcome above (safe to refresh from here on, it "
           "won't resend the form).</p>";
+
+  // Explicit reset (deployment.md §10), confirmed with a code shown on the box.
+  html += "<h3>Forget credentials</h3>";
+  if (forgetParam == "started" || forgetParam == "wrong") {
+    if (forgetParam == "wrong")
+      html += "<p><b>Wrong code.</b> Try again.</p>";
+    html += "<p>The box now shows <b>CODE</b> and four digits on its lights. "
+            "Type the four digits within one minute:</p>"
+            "<form method='POST' action='/provision-forget-confirm'>"
+            "<input name='code' maxlength='4' inputmode='numeric' "
+            "autocomplete='off' autofocus> "
+            "<button type='submit'>Confirm</button></form>";
+  } else {
+    if (forgetParam == "ok")
+      html += "<p><b>Credentials discarded.</b> The box restarts and connects "
+              "without a certificate; it can then be provisioned again.</p>";
+    else if (forgetParam == "failed")
+      html += "<p><b>Wrong code three times.</b> Cancelled.</p>";
+    else if (forgetParam == "none")
+      html += "<p><b>The code has expired.</b> Start again.</p>";
+    else if (forgetParam == "busy")
+      html += "<p><b>A code is already being shown.</b></p>";
+    else if (forgetParam == "toosoon")
+      html += "<p><b>Wait half a minute</b> before asking for a new code.</p>";
+    else if (forgetParam == "clock")
+      html += "<p><b>Not while the clock is running.</b></p>";
+    html += "<p>Discards this box's certificate, key and CA, so it can be "
+            "provisioned from scratch, e.g. after its certificate was revoked. "
+            "WiFi and all other settings stay. To confirm that you are at the "
+            "box, it shows a code you type here.</p>"
+            "<form method='POST' action='/provision-forget'>"
+            "<button type='submit'>Forget credentials</button></form>";
+  }
   html += "</body></html>";
   return html;
 }
@@ -157,7 +191,27 @@ void startCalibrationWebServer() {
   });
   server.on("/provision", HTTP_GET, [](AsyncWebServerRequest *request) {
     String sentParam = request->hasParam("sent") ? request->getParam("sent")->value() : "";
-    request->send(200, "text/html; charset=utf-8", getProvisionHtml(sentParam));
+    String forgetParam = request->hasParam("forget") ? request->getParam("forget")->value() : "";
+    request->send(200, "text/html; charset=utf-8", getProvisionHtml(sentParam, forgetParam));
+  });
+  server.on("/provision-forget", HTTP_POST, [](AsyncWebServerRequest *request) {
+    using LocalConfirm::StartResult;
+    StartResult r = LocalConfirm::Start(LocalConfirm::Action::ForgetCredentials);
+    const char *q = r == StartResult::Started   ? "started"
+                    : r == StartResult::Busy    ? "busy"
+                    : r == StartResult::TooSoon ? "toosoon"
+                                                : "clock";
+    request->redirect(String("/provision?forget=") + q);
+  });
+  server.on("/provision-forget-confirm", HTTP_POST, [](AsyncWebServerRequest *request) {
+    using LocalConfirm::ConfirmResult;
+    String code = request->hasParam("code", true) ? request->getParam("code", true)->value() : "";
+    ConfirmResult r = LocalConfirm::Confirm(LocalConfirm::Action::ForgetCredentials, code.c_str());
+    const char *q = r == ConfirmResult::Ok       ? "ok"
+                    : r == ConfirmResult::Wrong  ? "wrong"
+                    : r == ConfirmResult::Failed ? "failed"
+                                                 : "none";
+    request->redirect(String("/provision?forget=") + q);
   });
   server.on("/provision", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->hasParam("code", true) || !request->hasParam("role", true)) {

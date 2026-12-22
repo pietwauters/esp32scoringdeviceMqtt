@@ -81,6 +81,8 @@ public:
   void ShowScoreForGivenDuration(uint32_t duration);
   void DisplayWeapon(weapon_t weapon);
   void DisplayPisteId();
+  // Up to 5 characters, upper-case letters and digits, e.g. "CODE" (LocalConfirm).
+  void DisplayWord(const char *word);
   void DisplayResetReason(int reason);
   void DisplayVersion();
   void LaunchStartupDisplay();

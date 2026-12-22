@@ -869,6 +869,20 @@ void WS2812B_LedStrip::showNumber(uint8_t panelOffset, uint8_t number,
   // drawing orange/prio on top, so those always have visual priority.
 }
 
+void WS2812B_LedStrip::showCode(uint16_t code) {
+  if (code > 9999)
+    code = 9999;
+  ClearAll();
+  const uint8_t digits[4] = {(uint8_t)(code / 1000), (uint8_t)(code / 100 % 10),
+                             (uint8_t)(code / 10 % 10), (uint8_t)(code % 10)};
+  // same geometry as showNumber(): left panel cols 0-6, right panel cols 1-7
+  drawDigit3x5(0, digits[0], 0, 0, m_NumberColor);
+  drawDigit3x5(0, digits[1], 0, 4, m_NumberColor);
+  drawDigit3x5(64, digits[2], 0, 1, m_NumberColor);
+  drawDigit3x5(64, digits[3], 0, 5, m_NumberColor);
+  myShow();
+}
+
 void WS2812B_LedStrip::showNumberLeft(uint8_t number) {
   showNumber(0, number, m_NumberColor, 0);
 }

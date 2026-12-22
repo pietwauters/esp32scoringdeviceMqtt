@@ -67,6 +67,12 @@ public:
   // crashes with a FreeRTOS mutex assertion failure shortly after.
   void ApplyReconnectIfPending();
 
+  // Explicit reset (deployment.md §10): discards the certificate, private key and
+  // CA, and any request in flight. Keeps device_id (PR #72: the same id for all
+  // requests) and every other setting. The caller reboots afterwards, so the box
+  // connects without a certificate. Only reached through LocalConfirm.
+  void ForgetCredentials();
+
 private:
   friend class SingletonMixin<TierAProvisioning>;
   TierAProvisioning() = default;

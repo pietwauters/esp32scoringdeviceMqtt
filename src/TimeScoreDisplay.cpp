@@ -530,6 +530,23 @@ void TimeScoreDisplay::DisplayPisteId() {
   SetChar(w, digit4);
 }
 
+void TimeScoreDisplay::DisplayWord(const char *word) {
+  mx.clear();
+  uint8_t w = 2;
+  for (int i = 0; word && word[i] && i < 5; i++) {
+    char c = word[i];
+    uint8_t glyph;
+    if (c >= 'A' && c <= 'Z')
+      glyph = c - 'A' + 15; // letters start at offset 15 (see numbers[])
+    else if (c >= '0' && c <= '9')
+      glyph = c - '0';
+    else
+      continue;
+    SetChar(w, glyph);
+    w += numbers[glyph][0] + 1;
+  }
+}
+
 void TimeScoreDisplay::DisplayResetReason(int reason) {
   mx.clear();
   char text[6];

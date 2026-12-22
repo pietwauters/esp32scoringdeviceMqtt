@@ -107,6 +107,9 @@ public:
   void setUWFTimeRight(uint8_t tens);
   void showNumberLeft(uint8_t number);  // Display 0-45 on the left  8x8 panel
   void showNumberRight(uint8_t number); // Display 0-45 on the right 8x8 panel
+  // A 4-digit code 0000-9999: two digits per panel, always with a leading zero
+  // (showNumber() caps at 45 and centres single digits). Clears the lights.
+  void showCode(uint16_t code);
   uint8_t GetLeftScore() const { return m_LeftScore; }
   void SetLeftScore(uint8_t val) {
     m_LeftScore = val;

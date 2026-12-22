@@ -9,6 +9,7 @@
 #include "TierAProvisioning.h"
 #include "AbsoluteTime.h"
 #include "AtlasAsyncMqttClient.h"
+#include "FlashWriteGuard.h"
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -279,6 +280,22 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   // esp_mqtt_client_stop()/_destroy() must not be called from that context. See
   // ApplyReconnectIfPending()'s doc comment.
   m_reconnectPending = true;
+}
+
+void TierAProvisioning::ForgetCredentials() {
+  {
+    FlashWriteGuard guard;
+    Preferences prefs;
+    prefs.begin(NVS_NAMESPACE, false);
+    prefs.remove("cert");
+    prefs.remove("priv_key");
+    prefs.remove("ca_cert");
+    prefs.end();
+  }
+  m_pendingKeyPem.clear();
+  m_requestPending = false;
+  m_reconnectPending = false;
+  ESP_LOGI(TAG, "Tier A credentials discarded (explicit reset)");
 }
 
 void TierAProvisioning::ApplyReconnectIfPending() {

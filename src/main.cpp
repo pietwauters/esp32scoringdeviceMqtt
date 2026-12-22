@@ -24,6 +24,7 @@
 #include "FastADC1.h"
 #include "FencingStateMachine.h"
 #include "FlashWriteGuard.h"
+#include "LocalConfirm.h"
 #include "Opp2Handler.h"
 #include "RTOSSettings.h"
 #include "RepeaterReceiver.h"
@@ -280,6 +281,7 @@ void loop() {
     WiFiConnect::EnforceNoModemSleep();
   }
   if (!bIsRepeater) {
+    LocalConfirm::Service(MyTimeScoreDisplay, MyLedStrip);
     MyFPA422Handler->WifiPeriodicalUpdate();
     esp_task_wdt_reset();
     vTaskDelay(1 / portTICK_PERIOD_MS);
