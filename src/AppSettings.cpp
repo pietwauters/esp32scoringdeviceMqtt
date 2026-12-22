@@ -242,7 +242,8 @@ void AppSettings::handleGet(AsyncWebServerRequest *request) {
   // Links to "/" (the landing page), not "/remote": in repeater mode
   // /remote is not registered, and "/" now offers the remote link itself
   // only when it exists (see network.cpp startCalibrationWebServer()).
-  html += "</form><a class='atlas-btn atlas-wide' style='text-decoration:none;display:block;box-sizing:border-box' href='/'>&larr; Back</a>";
+  html += "</form><a class='atlas-btn atlas-wide' style='text-decoration:none;display:block;box-sizing:border-box' href='/provision'>Provisioning</a>";
+  html += "<a class='atlas-btn atlas-wide' style='text-decoration:none;display:block;box-sizing:border-box' href='/'>&larr; Back</a>";
   html += "</div></body></html>";
   request->send(200, "text/html; charset=utf-8", html);
 }

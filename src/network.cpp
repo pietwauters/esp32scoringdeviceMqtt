@@ -41,8 +41,22 @@ String getCalibrationHtml();
 // code is entered here instead, on the device's own existing web server.
 String getProvisionHtml(const String &sentParam, const String &forgetParam) {
   bool has = TierAProvisioning::getInstance().HasCertificate();
+  // Same look as /settings (AppSettings.cpp): /style.css when the remote runs,
+  // plus the minimum inline, since /style.css is absent in repeater mode.
   String html = "<html><head><meta charset='utf-8'>"
-                "<title>Tier A Provisioning</title></head><body>";
+                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+                "<title>Provisioning</title>"
+                "<link rel='stylesheet' type='text/css' href='/style.css'>"
+                "<style>body{margin:0;padding:12px;background:#0d0d0d;color:#fff;"
+                "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,"
+                "Arial,sans-serif}.atlas-panel{max-width:480px;margin:0 auto}"
+                "input,select{background:#1a1a1a;color:#fff;border:1px solid #444;"
+                "border-radius:6px;padding:8px;margin:4px 0;font-size:1rem}"
+                "button,.atlas-btn{display:block;width:80%;margin:12px auto;"
+                "padding:14px;background:#17375E;color:#fff;border:none;"
+                "border-radius:12px;font-size:16px;text-align:center;"
+                "text-decoration:none;box-sizing:border-box}</style>"
+                "</head><body><div class='atlas-panel'>";
   html += "<h2>Pair this device with the CMS</h2>";
   if (sentParam == "1")
     html += "<p><i>Request sent &mdash; reload this page in a few seconds to "
@@ -117,7 +131,8 @@ String getProvisionHtml(const String &sentParam, const String &forgetParam) {
             "<form method='POST' action='/provision-forget'>"
             "<button type='submit'>Forget credentials</button></form>";
   }
-  html += "</body></html>";
+  html += "<a class='atlas-btn atlas-wide' href='/'>&larr; Back</a>";
+  html += "</div></body></html>";
   return html;
 }
 
