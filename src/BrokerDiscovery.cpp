@@ -79,7 +79,11 @@ void BrokerDiscovery::searchTask(void *param) {
                    "mDNS resolved %s to %s (currently using %s) -- switching",
                    self->m_MdnsHostname.c_str(), resolvedStr.c_str(),
                    mqttClient.getHost().c_str());
-          mqttClient.setServer(resolved, self->m_Port);
+          // Keep the port in use, not the one from Begin(): with Tier A
+          // credentials the client is on 8883 with TLS, and switching it to
+          // the plain port left it retrying a TLS handshake on 1883 forever
+          // (seen 2026-12-23 after the broker was stopped for a while).
+          mqttClient.setServer(resolved, mqttClient.getPort());
           mqttClient.reconnectWithNewSettings();
         } else {
           ESP_LOGI(TAG, "mDNS resolved %s to %s -- already using it",

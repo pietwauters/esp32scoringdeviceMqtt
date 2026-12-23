@@ -75,6 +75,9 @@ public:
   // For Tier A provisioning (TierAProvisioning), which needs to switch to port
   // 8883/mTLS on the same broker host without otherwise touching the connection.
   std::string getHost() const { return m_host; }
+  // BrokerDiscovery switches the host only and keeps this port: 8883 once Tier A
+  // credentials are loaded, the configured port otherwise.
+  uint16_t getPort() const { return m_port; }
 
 private:
   AtlasAsyncMqttClient(); // singleton protected
