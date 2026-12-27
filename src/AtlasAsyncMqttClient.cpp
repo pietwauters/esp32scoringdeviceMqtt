@@ -200,6 +200,7 @@ void AtlasAsyncMqttClient::setTlsCerts(const char *cert_pem,
   m_client_key = key_pem ? key_pem : "";
   if (ca_pem)
     m_ca_cert = ca_pem;
+  m_connectError = ConnectError::None; // it was about the previous certificate
 }
 
 void AtlasAsyncMqttClient::setWill(const char *topic, const char *message,
@@ -234,7 +235,54 @@ AtlasAsyncMqttClient::mqttEventHandlerCb(esp_mqtt_event_handle_t event) {
   return ESP_OK;
 }
 
+void AtlasAsyncMqttClient::collectMessage(esp_mqtt_event_handle_t event) {
+  // A message larger than esp-mqtt's internal buffer (default 1024 bytes)
+  // arrives split across several MQTT_EVENT_DATA events — current_data_offset
+  // == 0 marks the first fragment (the only one carrying the topic);
+  // reassemble until current_data_offset + data_len reaches total_data_len.
+  if (event->current_data_offset == 0) {
+    m_incomingTopic.assign(event->topic, event->topic_len);
+    m_incomingPayload.clear();
+    m_incomingPayload.reserve(event->total_data_len);
+  }
+  m_incomingPayload.append(event->data, event->data_len);
+
+  if (event->current_data_offset + event->data_len >= event->total_data_len) {
+    ESP_LOGI(TAG, "MQTT_EVENT_DATA complete (%d bytes, topic %s)",
+             event->total_data_len, m_incomingTopic.c_str());
+    if (messageCb)
+      messageCb(m_incomingTopic.c_str(), m_incomingPayload.c_str(),
+                m_incomingPayload.size());
+  }
+}
+
+void AtlasAsyncMqttClient::handleRequestOnlyEvent(
+    esp_mqtt_event_handle_t event) {
+  switch (event->event_id) {
+  case MQTT_EVENT_CONNECTED:
+    esp_mqtt_client_subscribe(event->client, m_responseTopic.c_str(), 1);
+    break;
+  case MQTT_EVENT_SUBSCRIBED:
+    if (m_requestSent)
+      break;
+    m_requestSent = true;
+    esp_mqtt_client_publish(event->client, m_requestTopic.c_str(),
+                            m_requestPayload.c_str(), m_requestPayload.size(),
+                            1, false);
+    break;
+  case MQTT_EVENT_DATA:
+    collectMessage(event);
+    break;
+  default:
+    break;
+  }
+}
+
 void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
+  if (m_requestOnly) {
+    handleRequestOnlyEvent(event);
+    return;
+  }
   switch (event->event_id) {
   case MQTT_EVENT_CONNECTED:
     ESP_LOGI(TAG, "MQTT_EVENT_CONNECTED");
@@ -280,24 +328,7 @@ void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
     }
     break;
   case MQTT_EVENT_DATA:
-    // A message larger than esp-mqtt's internal buffer (default 1024 bytes)
-    // arrives split across several MQTT_EVENT_DATA events — current_data_offset
-    // == 0 marks the first fragment (the only one carrying the topic);
-    // reassemble until current_data_offset + data_len reaches total_data_len.
-    if (event->current_data_offset == 0) {
-      m_incomingTopic.assign(event->topic, event->topic_len);
-      m_incomingPayload.clear();
-      m_incomingPayload.reserve(event->total_data_len);
-    }
-    m_incomingPayload.append(event->data, event->data_len);
-
-    if (event->current_data_offset + event->data_len >= event->total_data_len) {
-      ESP_LOGI(TAG, "MQTT_EVENT_DATA complete (%d bytes, topic %s)",
-               event->total_data_len, m_incomingTopic.c_str());
-      if (messageCb)
-        messageCb(m_incomingTopic.c_str(), m_incomingPayload.c_str(),
-                  m_incomingPayload.size());
-    }
+    collectMessage(event);
     break;
   case MQTT_EVENT_SUBSCRIBED:
     ESP_LOGI(TAG, "MQTT_EVENT_SUBSCRIBED, msg_id=%d", event->msg_id);
@@ -322,16 +353,17 @@ void AtlasAsyncMqttClient::begin() {
   mqtt_cfg.task_stack = STACK_MQTT_TASK;
 
   mqtt_cfg.host = m_host.c_str();
-  mqtt_cfg.port = m_port;
+  const bool useTls = m_tlsEnabled && !m_requestOnly;
+  mqtt_cfg.port = m_requestOnly ? PLAIN_PORT : m_port;
   mqtt_cfg.transport =
-      m_tlsEnabled ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
+      useTls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
 
   mqtt_cfg.username = m_username.empty() ? nullptr : m_username.c_str();
   mqtt_cfg.password = m_password.empty() ? nullptr : m_password.c_str();
   mqtt_cfg.client_id = m_clientId.empty() ? nullptr : m_clientId.c_str();
   mqtt_cfg.event_handle = mqttEventHandlerCb;
   mqtt_cfg.user_context = this;
-  if (m_lwtEnabled) {
+  if (m_lwtEnabled && !m_requestOnly) {
     mqtt_cfg.lwt_topic = m_lwtTopic.c_str();
     mqtt_cfg.lwt_msg = m_lwtMessage.c_str();
     mqtt_cfg.lwt_qos = m_lwtQos;
@@ -343,7 +375,7 @@ void AtlasAsyncMqttClient::begin() {
   mqtt_cfg.network_timeout_ms = 5000;   // ms, fast socket timeout
 
   // TLS / CA certificate (optional, for server cert verification)
-  if (m_tlsEnabled && !m_ca_cert.empty()) {
+  if (useTls && !m_ca_cert.empty()) {
     mqtt_cfg.cert_pem = m_ca_cert.c_str();
     ESP_LOGE(TAG, "certificate set");
 
@@ -382,7 +414,7 @@ void AtlasAsyncMqttClient::begin() {
   // never-provisioned device leaves these empty and connects exactly as before
   // (anonymous, whatever setCredentials()/username-password may separately
   // add).
-  if (m_tlsEnabled && !m_client_cert.empty() && !m_client_key.empty()) {
+  if (useTls && !m_client_cert.empty() && !m_client_key.empty()) {
     mqtt_cfg.client_cert_pem = m_client_cert.c_str();
     mqtt_cfg.client_key_pem = m_client_key.c_str();
     ESP_LOGI(TAG, "Tier A client certificate set");
@@ -429,7 +461,26 @@ void AtlasAsyncMqttClient::reconnectWithNewSettings() {
     client = nullptr;
   }
   m_HasBegun = false;
-  m_connectError = ConnectError::None;
+  begin();
+}
+
+void AtlasAsyncMqttClient::beginAnonymousRequest(
+    const char *requestTopic, const std::string &responseTopic,
+    const std::string &payload) {
+  disconnect();
+  m_connected = false;
+  m_requestTopic = requestTopic;
+  m_responseTopic = responseTopic;
+  m_requestPayload = payload;
+  m_requestSent = false;
+  m_requestOnly = true;
+  begin();
+}
+
+void AtlasAsyncMqttClient::endAnonymousRequest() {
+  disconnect();
+  m_requestOnly = false;
+  m_requestPayload.clear();
   begin();
 }
 

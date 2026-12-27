@@ -9,6 +9,7 @@
 #include "TierAProvisioning.h"
 #include "AbsoluteTime.h"
 #include "AtlasAsyncMqttClient.h"
+#include "BrokerDiscovery.h"
 #include "FlashWriteGuard.h"
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -187,9 +188,17 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
     return false;
   }
 
-  // publish() silently drops a message without a connection: say so instead of
-  // waiting for an answer that can't come.
-  if (!mqttClient.isConnected()) {
+  if (HasAnonymousRequest()) {
+    ESP_LOGW(TAG, "Tier A: the previous anonymous request is being closed");
+    return false;
+  }
+
+  // The broker may refuse the stored certificate, e.g. because it was revoked. That
+  // can look like any other connection failure, so the reason doesn't matter here:
+  // the request then goes over an anonymous connection, as on first use (deployment.md
+  // §10). Without a certificate the normal connection already is anonymous.
+  const bool anonymous = !mqttClient.isConnected();
+  if (anonymous && !mqttClient.usesTls()) {
     ESP_LOGW(TAG, "Tier A: not connected to the broker, request not sent");
     m_result = RequestResult::NotConnected;
     return false;
@@ -204,7 +213,6 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
 
   std::string deviceId = GetOrCreateDeviceId();
   std::string responseTopic = TIER_A_RESPONSE_PREFIX + deviceId;
-  mqttClient.subscribe(responseTopic.c_str(), 1);
 
   // DynamicJsonDocument (heap), not StaticJsonDocument<N> (stack) -- this
   // holds a CSR PEM (a few hundred bytes) and this function's caller
@@ -232,11 +240,51 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
   m_requestSentAtMs = now;
   m_requestPending = true;
   m_result = RequestResult::Waiting;
+  if (anonymous) {
+    m_stagedPayload = payload;
+    m_requestStaged = true;
+    BrokerDiscovery::getInstance().OnDisconnected(); // its task sends it
+    return true;
+  }
+  mqttClient.subscribe(responseTopic.c_str(), 1);
   mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, payload.c_str());
   ESP_LOGI(TAG,
            "Tier A provisioning request published for device_id=%s role=%s",
            deviceId.c_str(), role);
   return true;
+}
+
+bool TierAProvisioning::HasAnonymousRequest() const {
+  return m_requestStaged || mqttClient.inAnonymousRequest();
+}
+
+void TierAProvisioning::ServiceAnonymousRequest() {
+  if (mqttClient.inAnonymousRequest()) {
+    RequestResult result = GetRequestResult();
+    if (result == RequestResult::Waiting)
+      return;
+    if (result == RequestResult::NoAnswer) {
+      m_result = RequestResult::NoAnswer;
+      m_requestPending = false;
+    }
+    // Granted: HandleResponse() has already given the client the new certificate.
+    // Otherwise it goes on retrying with the one it had.
+    m_reconnectPending = false;
+    mqttClient.endAnonymousRequest();
+    return;
+  }
+  if (!m_requestStaged)
+    return;
+  std::string responseTopic = TIER_A_RESPONSE_PREFIX + GetOrCreateDeviceId();
+  if (mqttClient.isConnected()) { // the normal connection came back meanwhile
+    mqttClient.subscribe(responseTopic.c_str(), 1);
+    mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, m_stagedPayload.c_str());
+  } else {
+    mqttClient.beginAnonymousRequest(TIER_A_REQUEST_TOPIC, responseTopic,
+                                     m_stagedPayload);
+  }
+  m_stagedPayload.clear();
+  m_requestStaged = false;
 }
 
 void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
@@ -299,12 +347,13 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   mqttClient.setServer(mqttClient.getHost(), 8883);
   m_pendingKeyPem.clear();
   m_requestPending = false;
-  m_result = RequestResult::Granted;
   // Deliberately NOT calling reconnectWithNewSettings() here — this function
   // runs inside the MQTT client's own event-handler task, and
   // esp_mqtt_client_stop()/_destroy() must not be called from that context. See
   // ApplyReconnectIfPending()'s doc comment.
   m_reconnectPending = true;
+  // Last: ServiceAnonymousRequest() acts on it from another task.
+  m_result = RequestResult::Granted;
 }
 
 void TierAProvisioning::ForgetCredentials() {
@@ -324,8 +373,8 @@ void TierAProvisioning::ForgetCredentials() {
 }
 
 void TierAProvisioning::ApplyReconnectIfPending() {
-  if (!m_reconnectPending)
-    return;
+  if (!m_reconnectPending || mqttClient.inAnonymousRequest())
+    return; // ServiceAnonymousRequest() reconnects after an anonymous request
   m_reconnectPending = false;
   ESP_LOGI(TAG, "Switching to mTLS on port 8883 and reconnecting...");
   mqttClient.reconnectWithNewSettings();

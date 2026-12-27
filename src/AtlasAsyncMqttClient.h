@@ -59,6 +59,18 @@ public:
   void disconnect();
   void reconnectWithNewSettings();
 
+  // One provisioning request over an anonymous connection, for a box whose
+  // certificate the broker refuses (deployment.md §8, §10). Replaces the normal
+  // connection: there is no memory for a second one. Until endAnonymousRequest()
+  // isConnected() stays false, so nothing else is published or subscribed, and there
+  // is no Last Will. The request is sent once: a repeated code counts as used.
+  // The answer arrives through onMessage(). Neither may run in the MQTT task.
+  void beginAnonymousRequest(const char *requestTopic,
+                             const std::string &responseTopic,
+                             const std::string &payload);
+  void endAnonymousRequest(); // back to the normal connection
+  bool inAnonymousRequest() const { return m_requestOnly; }
+
   void setWill(const char *topic, const char *message, int qos = 0,
                bool retain = false);
   void clearWill();
@@ -101,7 +113,17 @@ private:
 
   friend class SingletonMixin<AtlasAsyncMqttClient>;
 
+  static constexpr uint16_t PLAIN_PORT = 1883;
+
+  void handleRequestOnlyEvent(esp_mqtt_event_handle_t event);
+  void collectMessage(esp_mqtt_event_handle_t event);
+
   bool m_HasBegun = false;
+  std::atomic<bool> m_requestOnly{false};
+  bool m_requestSent = false;
+  std::string m_requestTopic;
+  std::string m_responseTopic;
+  std::string m_requestPayload;
   esp_mqtt_client_handle_t client = nullptr;
 
   std::string m_host;

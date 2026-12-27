@@ -66,6 +66,14 @@ public:
   bool GenerateAndRequest(const char *code, const char *role,
                           const char *deviceLabel = nullptr);
 
+  // Sends a request that GenerateAndRequest() staged because the box has no
+  // connection with its certificate, and restores the normal connection after the
+  // answer or the timeout. Called by BrokerDiscovery's task, which runs whenever there
+  // is no connection: stopping the client can block for seconds, too long for the
+  // main loop.
+  void ServiceAnonymousRequest();
+  bool HasAnonymousRequest() const;
+
   // Called by Opp2Handler::OnMqttMessageStatic when a message arrives on this
   // device's response topic (TIER_A_RESPONSE_PREFIX + device_id). On a grant, this
   // applies the certificate to the MQTT client and stages a reconnect — it does
@@ -114,6 +122,10 @@ private:
   // Set by HandleResponse() on a grant, consumed by ApplyReconnectIfPending() —
   // see the comment on that method for why this hand-off exists at all.
   bool m_reconnectPending = false;
+
+  // Hand-off from the web server's task to ServiceAnonymousRequest().
+  std::string m_stagedPayload;
+  std::atomic<bool> m_requestStaged{false};
 };
 
 #endif // TIER_A_PROVISIONING_H

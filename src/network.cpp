@@ -50,13 +50,12 @@ static String provisionStatusHtml(bool hasCertificate) {
     switch (mqtt.getConnectError()) {
     case ConnectError::CertificateRefused:
       return "<b>the broker refuses this box's certificate.</b> Was it revoked? "
-             "Then first choose <b>Forget credentials</b> below: until then a "
-             "new code can't work, because the box can't reach the CMS. If other "
-             "boxes are refused too, the problem is at the broker.";
+             "Then enter a new ticket code below. If other boxes are refused "
+             "too, the problem is at the broker.";
     case ConnectError::BrokerNotTrusted:
       return "<b>this box doesn't trust the broker:</b> it was paired with "
-             "another CMS, or the CMS has a new CA. To pair it here, first choose "
-             "<b>Forget credentials</b> below.";
+             "another CMS, or the CMS has a new CA. To pair it here, enter a "
+             "ticket code below.";
     default:
       return "no connection to the broker (a certificate is stored)";
     }
@@ -171,7 +170,7 @@ String getProvisionHtml(const String &forgetParam) {
     else if (forgetParam == "clock")
       html += "<p><b>Not while the clock is running.</b></p>";
     html += "<p>Discards this box's certificate, key and CA, so it can be "
-            "provisioned from scratch, e.g. after its certificate was revoked. "
+            "provisioned from scratch, e.g. before lending it out. "
             "WiFi and all other settings stay. To confirm that you are at the "
             "box, it shows a code you type here.</p>"
             "<form method='POST' action='/provision-forget'>"
