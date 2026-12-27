@@ -15,6 +15,8 @@
 #include <Preferences.h>
 #include <cstring>
 #include <iostream>
+#include <mbedtls/ssl.h>
+#include <mbedtls/x509.h>
 
 bool AtlasAsyncMqttClient::isConnected() { return m_connected; }
 
@@ -236,6 +238,7 @@ void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
   case MQTT_EVENT_CONNECTED:
     ESP_LOGI(TAG, "MQTT_EVENT_CONNECTED");
     m_connected = true;
+    m_connectError = ConnectError::None;
     if (connectCb)
       connectCb(event->session_present);
     break;
@@ -244,6 +247,26 @@ void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
     m_connected = false;
     if (disconnectCb)
       disconnectCb();
+    break;
+  case MQTT_EVENT_ERROR:
+    if (event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+      m_connectError = ConnectError::LoginRefused;
+    } else if (event->error_handle->esp_tls_last_esp_err !=
+               ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED) {
+      m_connectError = ConnectError::Unreachable;
+    } else {
+      // mbedtls error codes are negative, esp-tls stores them as positive.
+      switch (event->error_handle->esp_tls_stack_err) {
+      case -MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE:
+        m_connectError = ConnectError::CertificateRefused;
+        break;
+      case -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:
+        m_connectError = ConnectError::BrokerNotTrusted;
+        break;
+      default: // e.g. the connection dropped halfway
+        m_connectError = ConnectError::Unreachable;
+      }
+    }
     break;
   case MQTT_EVENT_DATA:
     // A message larger than esp-mqtt's internal buffer (default 1024 bytes)
@@ -395,6 +418,7 @@ void AtlasAsyncMqttClient::reconnectWithNewSettings() {
     client = nullptr;
   }
   m_HasBegun = false;
+  m_connectError = ConnectError::None;
   begin();
 }
 

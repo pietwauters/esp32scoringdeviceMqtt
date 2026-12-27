@@ -12,6 +12,7 @@
 #include "mqtt_client.h"
 #include <Preferences.h>
 #include <WiFi.h>
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -72,6 +73,18 @@ public:
   // Connection status
   bool isConnected();
 
+  // Why the last connection attempt failed, for the /provision page. None once
+  // connected, or before the first attempt has failed.
+  enum class ConnectError : uint8_t {
+    None,
+    Unreachable,        // no broker at that address, or the link dropped
+    CertificateRefused, // the broker ended the TLS handshake: e.g. revoked
+    BrokerNotTrusted,   // the broker's certificate isn't from our CA
+    LoginRefused        // MQTT connection refused by the broker
+  };
+  ConnectError getConnectError() const { return m_connectError; }
+  bool usesTls() const { return m_tlsEnabled; }
+
   // For Tier A provisioning (TierAProvisioning), which needs to switch to port
   // 8883/mTLS on the same broker host without otherwise touching the connection.
   std::string getHost() const { return m_host; }
@@ -92,6 +105,8 @@ private:
   bool m_tlsEnabled = false;
   // Connection status flag
   bool m_connected = false;
+  // Written by the MQTT task, read by the web server's task.
+  std::atomic<ConnectError> m_connectError{ConnectError::None};
   std::string m_username;
   std::string m_password;
   std::string m_clientId;

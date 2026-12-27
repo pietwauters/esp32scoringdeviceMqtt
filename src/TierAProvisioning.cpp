@@ -72,6 +72,14 @@ TierAProvisioning::StorageDebugInfo TierAProvisioning::GetStorageDebugInfo() {
   return info;
 }
 
+TierAProvisioning::RequestResult TierAProvisioning::GetRequestResult() const {
+  RequestResult result = m_result;
+  if (result == RequestResult::Waiting &&
+      millis() - m_requestSentAtMs >= PENDING_TIMEOUT_MS)
+    return RequestResult::NoAnswer;
+  return result;
+}
+
 void TierAProvisioning::LoadStoredCertsIntoClient() {
   Preferences prefs;
   prefs.begin(NVS_NAMESPACE, true);
@@ -179,8 +187,17 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
     return false;
   }
 
+  // publish() silently drops a message without a connection: say so instead of
+  // waiting for an answer that can't come.
+  if (!mqttClient.isConnected()) {
+    ESP_LOGW(TAG, "Tier A: not connected to the broker, request not sent");
+    m_result = RequestResult::NotConnected;
+    return false;
+  }
+
   std::string csrPem;
   if (!generateKeyAndCsr(m_pendingKeyPem, csrPem)) {
+    m_result = RequestResult::KeyError;
     ESP_LOGE(TAG, "Key/CSR generation failed — aborting provisioning request");
     return false;
   }
@@ -211,9 +228,11 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
 
   std::string payload;
   serializeJson(doc, payload);
-  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, payload.c_str());
-  m_requestPending = true;
+  // Before publishing: the answer can arrive before publish() returns.
   m_requestSentAtMs = now;
+  m_requestPending = true;
+  m_result = RequestResult::Waiting;
+  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, payload.c_str());
   ESP_LOGI(TAG,
            "Tier A provisioning request published for device_id=%s role=%s",
            deviceId.c_str(), role);
@@ -238,6 +257,10 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   if (strcmp(status, "granted") != 0) {
     const char *reason = doc["reason"] | "unknown";
     ESP_LOGW(TAG, "Tier A provisioning denied: %s", reason);
+    if (m_requestPending)
+      m_result = strcmp(reason, "invalid_or_expired_code") == 0
+                     ? RequestResult::DeniedCode
+                     : RequestResult::DeniedOther;
     m_pendingKeyPem.clear();
     m_requestPending = false;
     return;
@@ -255,6 +278,7 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   std::string caCert = doc["ca_cert"] | "";
   if (cert.empty() || caCert.empty()) {
     ESP_LOGE(TAG, "Tier A: granted response missing cert/ca_cert — ignored");
+    m_result = RequestResult::DeniedOther;
     m_requestPending = false;
     return;
   }
@@ -275,6 +299,7 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   mqttClient.setServer(mqttClient.getHost(), 8883);
   m_pendingKeyPem.clear();
   m_requestPending = false;
+  m_result = RequestResult::Granted;
   // Deliberately NOT calling reconnectWithNewSettings() here — this function
   // runs inside the MQTT client's own event-handler task, and
   // esp_mqtt_client_stop()/_destroy() must not be called from that context. See
