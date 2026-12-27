@@ -132,7 +132,9 @@ String getProvisionHtml(const String &forgetParam) {
 
   html += "<form method='POST' action='/provision'>";
   html += "<label>Ticket code (from the CMS's \"Pair a scoring device\" "
-          "screen): <input name='code' maxlength='6'></label><br>";
+          "screen): <input name='code' maxlength='6' required "
+          "pattern='[0-9]{6}' title='Six digits' inputmode='numeric' "
+          "autocomplete='off'></label><br>";
   html += "<label>Role: <select name='role'>"
           "<option value='apparatus'>Apparatus (scoring device)</option>"
           "<option value='scoresheet'>Scoresheet</option>"
