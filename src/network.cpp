@@ -5,6 +5,7 @@
 #include "FlashWriteGuard.h"
 #include "LocalConfirm.h"
 #include "MDNSResolver.h"
+#include "AtlasAsyncMqttClient.h"
 #include "TierAProvisioning.h"
 #include "WiFiConnect.h"
 #include "WifiSetupMode.h"
@@ -39,8 +40,57 @@ String getCalibrationHtml();
 // Tier A provisioning (OpenPiste/protocols level2.md §30.5) — this device has no camera to scan a
 // QR with, unlike a phone-based Tier B scoresheet, so the operator-relayed ticket
 // code is entered here instead, on the device's own existing web server.
-String getProvisionHtml(const String &sentParam, const String &forgetParam) {
+static String provisionStatusHtml(bool hasCertificate) {
+  using ConnectError = AtlasAsyncMqttClient::ConnectError;
+  AtlasAsyncMqttClient &mqtt = AtlasAsyncMqttClient::getInstance();
+  if (mqtt.isConnected())
+    return mqtt.usesTls() ? "paired &mdash; connected to the broker with its certificate"
+                          : "not paired &mdash; connected to the broker anonymously";
+  if (hasCertificate) {
+    switch (mqtt.getConnectError()) {
+    case ConnectError::CertificateRefused:
+      return "<b>the broker refuses this box's certificate.</b> Was it revoked? "
+             "Then enter a new ticket code below. If other boxes are refused "
+             "too, the problem is at the broker.";
+    case ConnectError::BrokerNotTrusted:
+      return "<b>this box doesn't trust the broker:</b> it was paired with "
+             "another CMS, or the CMS has a new CA. To pair it here, enter a "
+             "ticket code below.";
+    default:
+      return "no connection to the broker (a certificate is stored)";
+    }
+  }
+  return "no connection to the broker (no certificate stored)";
+}
+
+static const char *provisionResultHtml(TierAProvisioning::RequestResult result) {
+  using Result = TierAProvisioning::RequestResult;
+  switch (result) {
+  case Result::NotConnected:
+    return "<b>Not sent:</b> the box has no connection to the broker.";
+  case Result::KeyError:
+    return "<b>Not sent:</b> making a key failed. Try again.";
+  case Result::Waiting:
+    return "Request sent, waiting for the answer&hellip;";
+  case Result::NoAnswer:
+    return "<b>No answer.</b> Is the CMS (or its authenticator) running?";
+  case Result::Granted:
+    return "<b>Granted.</b> The box has received its certificate.";
+  case Result::DeniedCode:
+    return "<b>Refused:</b> the code is wrong, expired, cancelled or already "
+           "used, or it was issued for another role. Issue a new one.";
+  case Result::DeniedOther:
+    return "<b>Refused.</b> The log of the CMS's authenticator says why.";
+  case Result::None:
+    break;
+  }
+  return "";
+}
+
+String getProvisionHtml(const String &forgetParam) {
   bool has = TierAProvisioning::getInstance().HasCertificate();
+  TierAProvisioning::RequestResult result =
+      TierAProvisioning::getInstance().GetRequestResult();
   // Same look as /settings (AppSettings.cpp): /style.css when the remote runs,
   // plus the minimum inline, since /style.css is absent in repeater mode.
   String html = "<html><head><meta charset='utf-8'>"
@@ -55,22 +105,18 @@ String getProvisionHtml(const String &sentParam, const String &forgetParam) {
                 "button,.atlas-btn{display:block;width:80%;margin:12px auto;"
                 "padding:14px;background:#17375E;color:#fff;border:none;"
                 "border-radius:12px;font-size:16px;text-align:center;"
-                "text-decoration:none;box-sizing:border-box}</style>"
-                "</head><body><div class='atlas-panel'>";
+                "text-decoration:none;box-sizing:border-box}</style>";
+  // Follow a request until its answer; only then, to not clear a form being filled in.
+  if (result == TierAProvisioning::RequestResult::Waiting)
+    html += "<meta http-equiv='refresh' content='2;url=/provision'>";
+  html += "</head><body><div class='atlas-panel'>";
   html += "<h2>Pair this device with the CMS</h2>";
-  if (sentParam == "1")
-    html += "<p><i>Request sent &mdash; reload this page in a few seconds to "
-            "check the status below.</i></p>";
-  else if (sentParam == "0")
-    html += "<p><i>Could not start provisioning &mdash; a request may already "
-            "be in flight (see device logs), or key generation failed.</i></p>";
   html += "<p><b>Device id:</b> " +
           String(TierAProvisioning::getInstance().GetOrCreateDeviceId().c_str()) +
           "</p>";
-  html += "<p><b>Current status:</b> " +
-          String(has ? "provisioned (certificate on file)"
-                     : "not provisioned &mdash; connecting anonymously") +
-          "</p>";
+  html += "<p><b>Status:</b> " + provisionStatusHtml(has) + "</p>";
+  if (result != TierAProvisioning::RequestResult::None)
+    html += String("<p><b>Last request:</b> ") + provisionResultHtml(result) + "</p>";
 
   TierAProvisioning::StorageDebugInfo dbg = TierAProvisioning::getInstance().GetStorageDebugInfo();
   html += "<p><b>NVS storage (diagnostic):</b><br>";
@@ -80,12 +126,16 @@ String getProvisionHtml(const String &sentParam, const String &forgetParam) {
   html += "request in flight: " +
           String(dbg.requestPending
                      ? ("yes, sent " + String((unsigned)(dbg.requestAgeMs / 1000)) + "s ago")
-                     : "no") +
-          "</p>";
+                     : "no") + "<br>";
+  AtlasAsyncMqttClient &mqtt = AtlasAsyncMqttClient::getInstance();
+  html += "last connection error: 0x" + String(mqtt.getLastEspError(), HEX) +
+          " / 0x" + String(mqtt.getLastTlsError(), HEX) + "</p>";
 
   html += "<form method='POST' action='/provision'>";
   html += "<label>Ticket code (from the CMS's \"Pair a scoring device\" "
-          "screen): <input name='code' maxlength='6'></label><br>";
+          "screen): <input name='code' maxlength='6' required "
+          "pattern='[0-9]{6}' title='Six digits' inputmode='numeric' "
+          "autocomplete='off'></label><br>";
   html += "<label>Role: <select name='role'>"
           "<option value='apparatus'>Apparatus (scoring device)</option>"
           "<option value='scoresheet'>Scoresheet</option>"
@@ -94,11 +144,6 @@ String getProvisionHtml(const String &sentParam, const String &forgetParam) {
           "</select></label><br>";
   html += "<button type='submit'>Provision</button>";
   html += "</form>";
-  html += "<p>The device generates its own certificate request and reports the "
-          "result over MQTT &mdash; this page only sends the ticket code, then "
-          "reloads to show the outcome above (safe to refresh from here on, it "
-          "won't resend the form).</p>";
-
   // Explicit reset (deployment.md §10), confirmed with a code shown on the box.
   html += "<h3>Forget credentials</h3>";
   if (forgetParam == "started" || forgetParam == "wrong") {
@@ -125,7 +170,7 @@ String getProvisionHtml(const String &sentParam, const String &forgetParam) {
     else if (forgetParam == "clock")
       html += "<p><b>Not while the clock is running.</b></p>";
     html += "<p>Discards this box's certificate, key and CA, so it can be "
-            "provisioned from scratch, e.g. after its certificate was revoked. "
+            "provisioned from scratch, e.g. before lending it out. "
             "WiFi and all other settings stay. To confirm that you are at the "
             "box, it shows a code you type here.</p>"
             "<form method='POST' action='/provision-forget'>"
@@ -205,9 +250,8 @@ void startCalibrationWebServer() {
     request->send(200, "text/html", html);
   });
   server.on("/provision", HTTP_GET, [](AsyncWebServerRequest *request) {
-    String sentParam = request->hasParam("sent") ? request->getParam("sent")->value() : "";
     String forgetParam = request->hasParam("forget") ? request->getParam("forget")->value() : "";
-    request->send(200, "text/html; charset=utf-8", getProvisionHtml(sentParam, forgetParam));
+    request->send(200, "text/html; charset=utf-8", getProvisionHtml(forgetParam));
   });
   server.on("/provision-forget", HTTP_POST, [](AsyncWebServerRequest *request) {
     using LocalConfirm::StartResult;
@@ -235,13 +279,13 @@ void startCalibrationWebServer() {
     }
     String code = request->getParam("code", true)->value();
     String role = request->getParam("role", true)->value();
-    bool started = TierAProvisioning::getInstance().GenerateAndRequest(
+    TierAProvisioning::getInstance().GenerateAndRequest(
         code.c_str(), role.c_str());
     // Redirect (not render) after the POST, so refreshing the resulting page
     // re-does a harmless GET instead of the browser re-submitting the form —
     // that resubmission is exactly what corrupted a real device's in-flight
     // request state before this fix.
-    request->redirect(started ? "/provision?sent=1" : "/provision?sent=0");
+    request->redirect("/provision");
   });
   server.begin();
 }

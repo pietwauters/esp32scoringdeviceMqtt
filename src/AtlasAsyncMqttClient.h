@@ -12,6 +12,7 @@
 #include "mqtt_client.h"
 #include <Preferences.h>
 #include <WiFi.h>
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -58,6 +59,18 @@ public:
   void disconnect();
   void reconnectWithNewSettings();
 
+  // One provisioning request over an anonymous connection, for a box whose
+  // certificate the broker refuses (deployment.md §8, §10). Replaces the normal
+  // connection: there is no memory for a second one. Until endAnonymousRequest()
+  // isConnected() stays false, so nothing else is published or subscribed, and there
+  // is no Last Will. The request is sent once: a repeated code counts as used.
+  // The answer arrives through onMessage(). Neither may run in the MQTT task.
+  void beginAnonymousRequest(const char *requestTopic,
+                             const std::string &responseTopic,
+                             const std::string &payload);
+  void endAnonymousRequest(); // back to the normal connection
+  bool inAnonymousRequest() const { return m_requestOnly; }
+
   void setWill(const char *topic, const char *message, int qos = 0,
                bool retain = false);
   void clearWill();
@@ -72,6 +85,22 @@ public:
   // Connection status
   bool isConnected();
 
+  // Why the last connection attempt failed, for the /provision page. None once
+  // connected, or before the first attempt has failed.
+  enum class ConnectError : uint8_t {
+    None,
+    Unreachable,        // no broker at that address, or the link dropped
+    CertificateRefused, // the broker ended the TLS handshake: e.g. revoked
+    BrokerNotTrusted,   // the broker's certificate isn't from our CA
+    LoginRefused        // MQTT connection refused by the broker
+  };
+  ConnectError getConnectError() const { return m_connectError; }
+  // The raw codes behind it (esp-tls, mbedtls), 0 before the first error. Kept after
+  // connecting, for diagnosis.
+  int getLastEspError() const { return m_lastEspError; }
+  int getLastTlsError() const { return m_lastTlsError; }
+  bool usesTls() const { return m_tlsEnabled; }
+
   // For Tier A provisioning (TierAProvisioning), which needs to switch to port
   // 8883/mTLS on the same broker host without otherwise touching the connection.
   std::string getHost() const { return m_host; }
@@ -84,7 +113,17 @@ private:
 
   friend class SingletonMixin<AtlasAsyncMqttClient>;
 
+  static constexpr uint16_t PLAIN_PORT = 1883;
+
+  void handleRequestOnlyEvent(esp_mqtt_event_handle_t event);
+  void collectMessage(esp_mqtt_event_handle_t event);
+
   bool m_HasBegun = false;
+  std::atomic<bool> m_requestOnly{false};
+  bool m_requestSent = false;
+  std::string m_requestTopic;
+  std::string m_responseTopic;
+  std::string m_requestPayload;
   esp_mqtt_client_handle_t client = nullptr;
 
   std::string m_host;
@@ -92,6 +131,10 @@ private:
   bool m_tlsEnabled = false;
   // Connection status flag
   bool m_connected = false;
+  // Written by the MQTT task, read by the web server's task.
+  std::atomic<ConnectError> m_connectError{ConnectError::None};
+  std::atomic<int> m_lastEspError{0};
+  std::atomic<int> m_lastTlsError{0};
   std::string m_username;
   std::string m_password;
   std::string m_clientId;

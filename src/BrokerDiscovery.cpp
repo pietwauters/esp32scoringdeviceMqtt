@@ -12,6 +12,7 @@
 #include "AtlasAsyncMqttClient.h"
 #include "RTOSSettings.h"
 #include "TaskDiagnostics.h"
+#include "TierAProvisioning.h"
 #include <IPAddress.h>
 #include <esp_log.h>
 #include <mdns.h>
@@ -59,7 +60,11 @@ void BrokerDiscovery::StartSearching() {
 void BrokerDiscovery::searchTask(void *param) {
   BrokerDiscovery *self = static_cast<BrokerDiscovery *>(param);
 
-  while (self->m_Searching) {
+  // Also as long as there is an anonymous request to send or to finish, even if the
+  // normal connection came up just before: only this task ends that mode.
+  while (self->m_Searching ||
+         TierAProvisioning::getInstance().HasAnonymousRequest()) {
+    TierAProvisioning::getInstance().ServiceAnonymousRequest();
     esp_ip4_addr_t addr;
     esp_err_t err = mdns_query_a(self->m_MdnsHostname.c_str(), 3000, &addr);
 
@@ -92,7 +97,9 @@ void BrokerDiscovery::searchTask(void *param) {
       }
     }
 
-    if (self->m_Searching) {
+    TierAProvisioning::getInstance().ServiceAnonymousRequest();
+    if (self->m_Searching ||
+        TierAProvisioning::getInstance().HasAnonymousRequest()) {
       vTaskDelay(pdMS_TO_TICKS(2000)); // pace retries between attempts
     }
   }

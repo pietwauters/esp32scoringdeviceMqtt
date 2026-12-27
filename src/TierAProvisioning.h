@@ -7,6 +7,7 @@
 #ifndef TIER_A_PROVISIONING_H
 #define TIER_A_PROVISIONING_H
 #include "Singleton.h"
+#include <atomic>
 #include <string>
 
 // Reserved topics of the deployment (deployment.md §3). The response is followed by this
@@ -38,6 +39,19 @@ public:
   };
   StorageDebugInfo GetStorageDebugInfo();
 
+  // Outcome of the last request since boot, for the /provision page.
+  enum class RequestResult : uint8_t {
+    None,
+    NotConnected, // not sent: no connection to the broker
+    KeyError,     // not sent: key generation failed
+    Waiting,
+    NoAnswer, // nothing within PENDING_TIMEOUT_MS
+    Granted,
+    DeniedCode, // wrong, expired, used or cancelled code
+    DeniedOther
+  };
+  RequestResult GetRequestResult() const;
+
   // Applies whatever is currently stored in NVS to the shared MQTT client
   // (setTlsCerts + setTLS(true, ...)) — call before AtlasAsyncMqttClient::begin()
   // if HasCertificate() is true. No-op if nothing is stored.
@@ -45,11 +59,20 @@ public:
 
   // Generates a fresh EC keypair + CSR, subscribes to this device's own response
   // topic, and publishes the provisioning request. `role` is one of
-  // apparatus|scoresheet|remote|var. Returns false immediately on a local error
-  // (e.g. key generation failure); the actual grant/deny arrives later via
+  // apparatus|scoresheet|remote|var. Returns false immediately when nothing was
+  // sent (no connection to the broker, a request already in flight, key
+  // generation failure); the actual grant/deny arrives later via
   // HandleResponse(), asynchronously.
   bool GenerateAndRequest(const char *code, const char *role,
                           const char *deviceLabel = nullptr);
+
+  // Sends a request that GenerateAndRequest() staged because the box has no
+  // connection with its certificate, and restores the normal connection after the
+  // answer or the timeout. Called by BrokerDiscovery's task, which runs whenever there
+  // is no connection: stopping the client can block for seconds, too long for the
+  // main loop.
+  void ServiceAnonymousRequest();
+  bool HasAnonymousRequest() const;
 
   // Called by Opp2Handler::OnMqttMessageStatic when a message arrives on this
   // device's response topic (TIER_A_RESPONSE_PREFIX + device_id). On a grant, this
@@ -92,9 +115,17 @@ private:
   unsigned long m_requestSentAtMs = 0;
   static const unsigned long PENDING_TIMEOUT_MS = 30000;
 
+  // Written by the web server's and the MQTT client's task. Never NoAnswer:
+  // GetRequestResult() derives that from the time.
+  std::atomic<RequestResult> m_result{RequestResult::None};
+
   // Set by HandleResponse() on a grant, consumed by ApplyReconnectIfPending() —
   // see the comment on that method for why this hand-off exists at all.
   bool m_reconnectPending = false;
+
+  // Hand-off from the web server's task to ServiceAnonymousRequest().
+  std::string m_stagedPayload;
+  std::atomic<bool> m_requestStaged{false};
 };
 
 #endif // TIER_A_PROVISIONING_H
