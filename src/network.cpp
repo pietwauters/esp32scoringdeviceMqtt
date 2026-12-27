@@ -127,8 +127,10 @@ String getProvisionHtml(const String &forgetParam) {
   html += "request in flight: " +
           String(dbg.requestPending
                      ? ("yes, sent " + String((unsigned)(dbg.requestAgeMs / 1000)) + "s ago")
-                     : "no") +
-          "</p>";
+                     : "no") + "<br>";
+  AtlasAsyncMqttClient &mqtt = AtlasAsyncMqttClient::getInstance();
+  html += "last connection error: 0x" + String(mqtt.getLastEspError(), HEX) +
+          " / 0x" + String(mqtt.getLastTlsError(), HEX) + "</p>";
 
   html += "<form method='POST' action='/provision'>";
   html += "<label>Ticket code (from the CMS's \"Pair a scoring device\" "

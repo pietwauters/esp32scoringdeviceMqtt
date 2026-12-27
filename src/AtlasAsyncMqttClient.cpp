@@ -15,6 +15,7 @@
 #include <Preferences.h>
 #include <cstring>
 #include <iostream>
+#include <mbedtls/net_sockets.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509.h>
 
@@ -249,6 +250,8 @@ void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
       disconnectCb();
     break;
   case MQTT_EVENT_ERROR:
+    m_lastEspError = event->error_handle->esp_tls_last_esp_err;
+    m_lastTlsError = event->error_handle->esp_tls_stack_err;
     if (event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
       m_connectError = ConnectError::LoginRefused;
     } else if (event->error_handle->esp_tls_last_esp_err !=
@@ -257,13 +260,21 @@ void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
     } else {
       // mbedtls error codes are negative, esp-tls stores them as positive.
       switch (event->error_handle->esp_tls_stack_err) {
+      // Mosquitto sends an alert ("certificate revoked") and closes at once, while
+      // this side is still sending the rest of its handshake. The alert is then
+      // usually lost and only a cut connection remains.
       case -MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE:
+      case -MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY:
+      case -MBEDTLS_ERR_SSL_CONN_EOF:
+      case -MBEDTLS_ERR_NET_CONN_RESET:
+      case -MBEDTLS_ERR_NET_SEND_FAILED:
+      case -MBEDTLS_ERR_NET_RECV_FAILED:
         m_connectError = ConnectError::CertificateRefused;
         break;
       case -MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:
         m_connectError = ConnectError::BrokerNotTrusted;
         break;
-      default: // e.g. the connection dropped halfway
+      default: // e.g. out of memory
         m_connectError = ConnectError::Unreachable;
       }
     }

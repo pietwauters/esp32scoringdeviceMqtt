@@ -83,6 +83,10 @@ public:
     LoginRefused        // MQTT connection refused by the broker
   };
   ConnectError getConnectError() const { return m_connectError; }
+  // The raw codes behind it (esp-tls, mbedtls), 0 before the first error. Kept after
+  // connecting, for diagnosis.
+  int getLastEspError() const { return m_lastEspError; }
+  int getLastTlsError() const { return m_lastTlsError; }
   bool usesTls() const { return m_tlsEnabled; }
 
   // For Tier A provisioning (TierAProvisioning), which needs to switch to port
@@ -107,6 +111,8 @@ private:
   bool m_connected = false;
   // Written by the MQTT task, read by the web server's task.
   std::atomic<ConnectError> m_connectError{ConnectError::None};
+  std::atomic<int> m_lastEspError{0};
+  std::atomic<int> m_lastTlsError{0};
   std::string m_username;
   std::string m_password;
   std::string m_clientId;
