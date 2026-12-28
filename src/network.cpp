@@ -117,6 +117,11 @@ String getProvisionHtml(const String &forgetParam) {
   html += "<p><b>Status:</b> " + provisionStatusHtml(has) + "</p>";
   if (result != TierAProvisioning::RequestResult::None)
     html += String("<p><b>Last request:</b> ") + provisionResultHtml(result) + "</p>";
+  const std::string ca = TierAProvisioning::getInstance().GetCaFingerprint();
+  if (!ca.empty())
+    html += String("<p><b>CA:</b> <code>") + ca.c_str() +
+            "</code><br><small>The same as on the CMS's pairing page? Then this box "
+            "was paired by that CMS.</small></p>";
 
   TierAProvisioning::StorageDebugInfo dbg = TierAProvisioning::getInstance().GetStorageDebugInfo();
   html += "<p><b>NVS storage (diagnostic):</b><br>";

@@ -19,6 +19,8 @@
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/ecp.h>
 #include <mbedtls/entropy.h>
+#include <mbedtls/md.h>
+#include <mbedtls/pem.h>
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_csr.h>
 
@@ -71,6 +73,37 @@ TierAProvisioning::StorageDebugInfo TierAProvisioning::GetStorageDebugInfo() {
   info.requestPending = m_requestPending;
   info.requestAgeMs = m_requestPending ? (millis() - m_requestSentAtMs) : 0;
   return info;
+}
+
+std::string TierAProvisioning::GetCaFingerprint() {
+  Preferences prefs;
+  prefs.begin(NVS_NAMESPACE, true);
+  String caCert = prefs.getString("ca_cert", "");
+  prefs.end();
+  if (caCert.isEmpty())
+    return "";
+
+  std::string result;
+  mbedtls_pem_context pem;
+  mbedtls_pem_init(&pem);
+  size_t used = 0;
+  unsigned char hash[32];
+  if (mbedtls_pem_read_buffer(&pem, "-----BEGIN CERTIFICATE-----",
+                              "-----END CERTIFICATE-----",
+                              (const unsigned char *)caCert.c_str(), nullptr, 0,
+                              &used) == 0 &&
+      mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), pem.buf,
+                 pem.buflen, hash) == 0) {
+    char digits[5];
+    for (int i = 0; i < 8; i += 2) {
+      snprintf(digits, sizeof(digits), "%02x%02x", hash[i], hash[i + 1]);
+      if (i > 0)
+        result += ' ';
+      result += digits;
+    }
+  }
+  mbedtls_pem_free(&pem);
+  return result;
 }
 
 TierAProvisioning::RequestResult TierAProvisioning::GetRequestResult() const {
