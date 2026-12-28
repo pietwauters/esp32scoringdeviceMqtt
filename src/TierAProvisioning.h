@@ -39,6 +39,11 @@ public:
   };
   StorageDebugInfo GetStorageDebugInfo();
 
+  // SHA-256 of the stored deployment CA (deployment.md §8), so the operator can compare
+  // it with the CMS: the first 16 hexadecimal digits in groups of four. Empty without a
+  // stored CA.
+  std::string GetCaFingerprint();
+
   // Outcome of the last request since boot, for the /provision page.
   enum class RequestResult : uint8_t {
     None,
