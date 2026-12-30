@@ -4,6 +4,7 @@
 #include "AsyncUDP.h"
 #include "FlashWriteGuard.h"
 #include "LocalConfirm.h"
+#include "NotPairedNotice.h"
 #include "MDNSResolver.h"
 #include "AtlasAsyncMqttClient.h"
 #include "TierAProvisioning.h"
@@ -45,7 +46,10 @@ static String provisionStatusHtml(bool hasCertificate) {
   AtlasAsyncMqttClient &mqtt = AtlasAsyncMqttClient::getInstance();
   if (mqtt.isConnected())
     return mqtt.usesTls() ? "paired &mdash; connected to the broker with its certificate"
-                          : "not paired &mdash; connected to the broker anonymously";
+           : NotPairedNotice::IsIgnored()
+               ? "<b>not paired: the broker ignores this device's scores.</b> "
+                 "Enter a ticket code below."
+               : "not paired &mdash; connected to the broker anonymously";
   if (hasCertificate) {
     switch (mqtt.getConnectError()) {
     case ConnectError::CertificateRefused:

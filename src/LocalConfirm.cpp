@@ -116,6 +116,13 @@ ConfirmResult Confirm(Action action, const char *code) {
   return result;
 }
 
+bool IsActive() {
+  portENTER_CRITICAL(&s_lock);
+  const bool active = s_state.phase != Phase::Idle || s_state.needsRestore;
+  portEXIT_CRITICAL(&s_lock);
+  return active;
+}
+
 void Service(TimeScoreDisplay *display, WS2812B_LedStrip *strip) {
   static uint32_t s_lastDrawMs = 0;
   uint32_t now = millis();

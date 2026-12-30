@@ -15,6 +15,7 @@
 #include "MDNSResolver.h"
 #include "RTOSSettings.h"
 #include "TaskDiagnostics.h"
+#include "NotPairedNotice.h"
 #include "TierAProvisioning.h"
 #include <cstring>
 #include <esp_timer.h>
@@ -359,6 +360,11 @@ void Opp2Handler::OnMqttConnectStatic(bool sessionPresent) {
   mqttClient.subscribe(topicBuf, 1);
   ESP_LOGI(OPP2_TAG, "[OPP2] *** SUBSCRIBING TO: %s ***", topicBuf);
 
+  // Without a certificate: does the broker ignore this box? (NotPairedNotice.h)
+  NotPairedNotice::OnConnected();
+  if (!mqttClient.usesTls())
+    mqttClient.subscribe(NotPairedNotice::AUTHENTICATOR_CONNECTION_TOPIC, 1);
+
   // Do NOT publish here — boot recovery (CheckConnection) will restore state
   // from retained broker topics first, then publish once the window closes.
 }
@@ -395,6 +401,10 @@ void Opp2Handler::OnMqttMessageStatic(const char *topic, const char *payload,
     if (strncmp(topic, TIER_A_RESPONSE_PREFIX,
                 sizeof(TIER_A_RESPONSE_PREFIX) - 1) == 0) {
       TierAProvisioning::getInstance().HandleResponse(payload, length);
+      return;
+    }
+    if (strcmp(topic, NotPairedNotice::AUTHENTICATOR_CONNECTION_TOPIC) == 0) {
+      NotPairedNotice::OnAuthenticatorConnection(payload, length);
       return;
     }
 
@@ -1780,6 +1790,11 @@ void Opp2Handler::CheckConnection() {
   // tick, this is the safe place (main loop task, not the MQTT client's own
   // task) to actually stop/reconnect the client onto mTLS. No-op most ticks.
   TierAProvisioning::getInstance().ApplyReconnectIfPending();
+
+  NotPairedNotice::SetContext(
+      m_ActiveInputProtocol == InputProtocol::CYRANO,
+      m_State.apparatus_state.state == OPP2::ApparatusState::WAITING &&
+          !m_State.clock.running);
 
   // ── Start MQTT connection (now owned by Opp2Handler) ─────────────────
   if (!mqttClient.isConnected() && !m_bConnectionAttempted) {
