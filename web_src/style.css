@@ -388,6 +388,15 @@ html, body {
 .atlas-prio-sq-left { background-color: red; }
 .atlas-prio-sq-right { background-color: #2ecc40; }
 
+.not-paired {
+  background: #7a1f1f;
+  color: #fff;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  text-align: center;
+}
+.not-paired a { color: #fff; }
 .status-line {
   text-align: center;
   min-height: 20px;

@@ -1,6 +1,7 @@
 // Copyright (c) Piet Wauters 2026 <piet.wauters@gmail.com>
 #include "WebRemoteHandler.h"
 #include "EventDefinitions.h"
+#include "NotPairedNotice.h"
 #include "Opp2Handler.h"
 #include "UDPIOHandler.h"
 #include "esp_heap_caps.h"
@@ -205,7 +206,7 @@ void WebRemoteHandler::handleState(AsyncWebServerRequest *request) {
   jsonEscape(state.fencers.left.fencer.nation, leftNoc, sizeof(leftNoc));
   jsonEscape(state.fencers.right.fencer.nation, rightNoc, sizeof(rightNoc));
 
-  char buf[960];
+  char buf[992];
   int len = snprintf(
       buf, sizeof(buf),
       "{\"apparatus_state\":%d,"
@@ -220,6 +221,7 @@ void WebRemoteHandler::handleState(AsyncWebServerRequest *request) {
       "\"match_num\":%u,"
       "\"phase_type\":%d,"
       "\"match_type\":%d,"
+      "\"not_paired\":%s,"
       "\"piste_label\":\"%s\"}",
       static_cast<int>(state.apparatus_state.state),
       state.score.left.score, state.score.left.yellow_card ? "true" : "false",
@@ -237,6 +239,7 @@ void WebRemoteHandler::handleState(AsyncWebServerRequest *request) {
       state.match.match_num,
       static_cast<int>(state.match.phase_type),
       static_cast<int>(state.match.type),
+      NotPairedNotice::ShouldWarn() ? "true" : "false",
       pisteLabel);
 
   if (len < 0 || static_cast<size_t>(len) >= sizeof(buf)) {

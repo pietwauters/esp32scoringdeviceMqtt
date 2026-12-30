@@ -79,6 +79,10 @@
 
   <section id="viewMain" class="remote-view">
     <div class="atlas-panel atlas-panel-main">
+      <!-- NotPairedNotice.h: the broker drops what this box publishes. -->
+      <div id="notPaired" class="not-paired" style="display:none">
+        Not paired: scores are not accepted. <a href="/provision">Pair this device</a>
+      </div>
       <div class="atlas-top-row">
         <div class="atlas-score-col atlas-score-col-left">
           <button id="btnScoreLeft" class="atlas-score atlas-score-left">--</button>

@@ -49,6 +49,9 @@ constexpr uint8_t MAX_ATTEMPTS = 3;
 StartResult Start(Action action);
 ConfirmResult Confirm(Action action, const char *code);
 
+// Whether the displays belong to a code now.
+bool IsActive();
+
 // Call on every main-loop iteration (cheap when idle).
 void Service(TimeScoreDisplay *display, WS2812B_LedStrip *strip);
 
