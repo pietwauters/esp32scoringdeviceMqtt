@@ -462,7 +462,8 @@ void FencingStateMachine::update(UDPIOHandler *subject, uint32_t eventtype) {
       StateChanged(card_event);
       // m_UW2FTimer.Reset();
       // StateChanged(EVENT_UW2F_TIMER);
-      m_ScoreRight--;
+      if (m_ScoreRight)
+        m_ScoreRight--;
       StateChanged(EVENT_SCORE_RIGHT | m_ScoreRight);
     }
 
@@ -475,7 +476,8 @@ void FencingStateMachine::update(UDPIOHandler *subject, uint32_t eventtype) {
       StateChanged(card_event);
       // m_UW2FTimer.Reset();
       // StateChanged(EVENT_UW2F_TIMER);
-      m_ScoreLeft--;
+      if (m_ScoreLeft)
+        m_ScoreLeft--;
       StateChanged(EVENT_SCORE_LEFT | m_ScoreLeft);
     }
 
@@ -647,8 +649,10 @@ void FencingStateMachine::ProcessUW2FUndo() {
       (m_PCardRight == 2)) { //-> show yellow cards and change the score
     m_PCardLeft = 1;
     m_PCardRight = 1;
-    m_ScoreRight--;
-    m_ScoreLeft--;
+    if (m_ScoreRight)
+      m_ScoreRight--;
+    if (m_ScoreLeft)
+      m_ScoreLeft--;
     StateChanged(EVENT_SCORE_RIGHT | m_ScoreRight);
     StateChanged(EVENT_SCORE_LEFT | m_ScoreLeft);
     m_UW2FTimer.RestorePreviousState();
