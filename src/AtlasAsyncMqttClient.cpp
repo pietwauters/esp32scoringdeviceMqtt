@@ -260,12 +260,14 @@ void AtlasAsyncMqttClient::handleRequestOnlyEvent(
     esp_mqtt_event_handle_t event) {
   switch (event->event_id) {
   case MQTT_EVENT_CONNECTED:
+    m_requestSent = false;
     esp_mqtt_client_subscribe(event->client, m_responseTopic.c_str(), 1);
     break;
   case MQTT_EVENT_SUBSCRIBED:
     if (m_requestSent)
       break;
     m_requestSent = true;
+    m_requestSentAtMs = millis();
     esp_mqtt_client_publish(event->client, m_requestTopic.c_str(),
                             m_requestPayload.c_str(), m_requestPayload.size(),
                             1, false);
@@ -279,6 +281,12 @@ void AtlasAsyncMqttClient::handleRequestOnlyEvent(
 }
 
 void AtlasAsyncMqttClient::handleEvent(esp_mqtt_event_handle_t event) {
+  if (event->event_id == MQTT_EVENT_CONNECTED) {
+    m_linkUpSinceMs = millis();
+    m_linkUp = true;
+  } else if (event->event_id == MQTT_EVENT_DISCONNECTED) {
+    m_linkUp = false;
+  }
   if (m_requestOnly) {
     handleRequestOnlyEvent(event);
     return;
@@ -345,6 +353,7 @@ void AtlasAsyncMqttClient::begin() {
     return;
 
   createOutbox();
+  m_linkUp = false; // a stopped client doesn't report that it disconnected
 
   esp_mqtt_client_config_t mqtt_cfg = {};
 
@@ -473,6 +482,7 @@ void AtlasAsyncMqttClient::beginAnonymousRequest(
   m_responseTopic = responseTopic;
   m_requestPayload = payload;
   m_requestSent = false;
+  m_requestSentAtMs = 0;
   m_requestOnly = true;
   begin();
 }

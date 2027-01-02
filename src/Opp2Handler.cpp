@@ -365,6 +365,8 @@ void Opp2Handler::OnMqttConnectStatic(bool sessionPresent) {
   if (!mqttClient.usesTls())
     mqttClient.subscribe(NotPairedNotice::AUTHENTICATOR_CONNECTION_TOPIC, 1);
 
+  TierAProvisioning::getInstance().ResendAfterReconnect();
+
   // Do NOT publish here — boot recovery (CheckConnection) will restore state
   // from retained broker topics first, then publish once the window closes.
 }

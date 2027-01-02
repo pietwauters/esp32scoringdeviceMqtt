@@ -50,7 +50,7 @@ public:
     NotConnected, // not sent: no connection to the broker
     KeyError,     // not sent: key generation failed
     Waiting,
-    NoAnswer, // nothing within PENDING_TIMEOUT_MS
+    NoAnswer, // see IsWaitOver()
     Granted,
     DeniedCode, // wrong, expired, used or cancelled code
     DeniedOther
@@ -78,6 +78,11 @@ public:
   // main loop.
   void ServiceAnonymousRequest();
   bool HasAnonymousRequest() const;
+
+  // Called in the MQTT task on every new normal connection. Sends the waiting request
+  // once more: the answer may have been lost with the previous connection. The same
+  // request, with the same key, gets the same answer (deployment.md §8, "A lost grant").
+  void ResendAfterReconnect();
 
   // Called by Opp2Handler::OnMqttMessageStatic when a message arrives on this
   // device's response topic (TIER_A_RESPONSE_PREFIX + device_id). On a grant, this
@@ -110,15 +115,25 @@ private:
   // held in memory only until HandleResponse() confirms a grant and persists it
   // (or a denial discards it) — never written to NVS before that.
   std::string m_pendingKeyPem;
+  // SHA-256 of its public key, in hexadecimal: which answers are for this request.
+  std::string m_pendingKeyFingerprint;
+  std::string m_pendingRole;
+  std::string m_requestPayload; // kept until the answer, to send it again
 
   // Guards against a second GenerateAndRequest() call clobbering m_pendingKeyPem
   // while a request is still in flight — e.g. a browser resubmitting the
-  // /provision form on refresh. Auto-expires after PENDING_TIMEOUT_MS so a
-  // response that never arrives (CMS unreachable) doesn't permanently lock the
-  // device out of retrying.
-  bool m_requestPending = false;
-  unsigned long m_requestSentAtMs = 0;
+  // /provision form on refresh. Auto-expires (IsWaitOver()) so a response that never
+  // arrives (CMS unreachable) doesn't permanently lock the device out of retrying.
+  std::atomic<bool> m_requestPending{false};
+  unsigned long m_requestStartedAtMs = 0;
+  std::atomic<unsigned long> m_requestSentAtMs{0};
+  // How long to wait for an answer on a connection that works.
   static const unsigned long PENDING_TIMEOUT_MS = 30000;
+  // How long to wait in all when the connection drops after sending. Less than the five
+  // minutes in which our authenticator repeats a grant.
+  static const unsigned long LOST_LINK_TIMEOUT_MS = 240000;
+  bool IsWaitOver() const;
+  void ClearPendingRequest();
 
   // Written by the web server's and the MQTT client's task. Never NoAnswer:
   // GetRequestResult() derives that from the time.
@@ -129,7 +144,6 @@ private:
   bool m_reconnectPending = false;
 
   // Hand-off from the web server's task to ServiceAnonymousRequest().
-  std::string m_stagedPayload;
   std::atomic<bool> m_requestStaged{false};
 };
 
