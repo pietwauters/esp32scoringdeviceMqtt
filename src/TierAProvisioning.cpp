@@ -22,6 +22,7 @@
 #include <mbedtls/md.h>
 #include <mbedtls/pem.h>
 #include <mbedtls/pk.h>
+#include <mbedtls/x509_crt.h>
 #include <mbedtls/x509_csr.h>
 
 static const char *TAG = "TIER_A";
@@ -108,10 +109,28 @@ std::string TierAProvisioning::GetCaFingerprint() {
 
 TierAProvisioning::RequestResult TierAProvisioning::GetRequestResult() const {
   RequestResult result = m_result;
-  if (result == RequestResult::Waiting &&
-      millis() - m_requestSentAtMs >= PENDING_TIMEOUT_MS)
+  if (result == RequestResult::Waiting && IsWaitOver())
     return RequestResult::NoAnswer;
   return result;
+}
+
+bool TierAProvisioning::IsWaitOver() const {
+  unsigned long sentAt = m_requestSentAtMs;
+  bool sent = !m_requestStaged;
+  if (mqttClient.inAnonymousRequest()) {
+    unsigned long anonymousSentAt = mqttClient.getAnonymousRequestSentAtMs();
+    sent = anonymousSentAt != 0;
+    if (sent)
+      sentAt = anonymousSentAt;
+  }
+  const unsigned long now = millis();
+  if (now - sentAt < PENDING_TIMEOUT_MS)
+    return false;
+  if (!sent || now - m_requestStartedAtMs >= LOST_LINK_TIMEOUT_MS)
+    return true;
+  // The connection dropped: wait for the next one, on which the request is sent again.
+  return mqttClient.isLinkUp() &&
+         now - mqttClient.getLinkUpSinceMs() >= PENDING_TIMEOUT_MS;
 }
 
 void TierAProvisioning::LoadStoredCertsIntoClient() {
@@ -134,10 +153,42 @@ void TierAProvisioning::LoadStoredCertsIntoClient() {
   mqttClient.setServer(mqttClient.getHost(), 8883);
 }
 
+// SHA-256 of the DER encoding of a public key (SubjectPublicKeyInfo), in lowercase
+// hexadecimal: `key_fingerprint` in deployment.md §8. Empty on an error.
+static std::string publicKeyFingerprint(mbedtls_pk_context *pk) {
+  unsigned char der[128]; // 91 bytes for P-256; written at the end of the buffer
+  int len = mbedtls_pk_write_pubkey_der(pk, der, sizeof(der));
+  unsigned char hash[32];
+  if (len <= 0 ||
+      mbedtls_md(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),
+                 der + sizeof(der) - len, len, hash) != 0)
+    return "";
+  std::string result;
+  char digits[3];
+  for (unsigned char b : hash) {
+    snprintf(digits, sizeof(digits), "%02x", b);
+    result += digits;
+  }
+  return result;
+}
+
+static std::string certificateKeyFingerprint(const std::string &certPem) {
+  mbedtls_x509_crt crt;
+  mbedtls_x509_crt_init(&crt);
+  std::string result;
+  // For PEM the length includes the terminating zero.
+  if (mbedtls_x509_crt_parse(&crt, (const unsigned char *)certPem.c_str(),
+                             certPem.size() + 1) == 0)
+    result = publicKeyFingerprint(&crt.pk);
+  mbedtls_x509_crt_free(&crt);
+  return result;
+}
+
 // Standard mbedtls EC keypair + PKCS#10 CSR generation — the private key stays
 // in keyPemOut/pk the whole time; only the CSR (public information) is ever
 // published.
-static bool generateKeyAndCsr(std::string &keyPemOut, std::string &csrPemOut) {
+static bool generateKeyAndCsr(std::string &keyPemOut, std::string &csrPemOut,
+                              std::string &fingerprintOut) {
   mbedtls_pk_context pk;
   mbedtls_entropy_context entropy;
   mbedtls_ctr_drbg_context ctr_drbg;
@@ -175,6 +226,12 @@ static bool generateKeyAndCsr(std::string &keyPemOut, std::string &csrPemOut) {
     }
     keyPemOut = (const char *)keyBuf;
 
+    fingerprintOut = publicKeyFingerprint(&pk);
+    if (fingerprintOut.empty()) {
+      ESP_LOGE(TAG, "key fingerprint failed");
+      break;
+    }
+
     // Subject is irrelevant — the CMS discards it and re-issues with its own
     // CN (role-device_id), same reasoning as services/provisioning.js's
     // signCertificate. Only the public key inside this CSR matters.
@@ -206,7 +263,7 @@ static bool generateKeyAndCsr(std::string &keyPemOut, std::string &csrPemOut) {
 bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
                                            const char *deviceLabel) {
   unsigned long now = millis();
-  if (m_requestPending && (now - m_requestSentAtMs) < PENDING_TIMEOUT_MS) {
+  if (m_requestPending && !IsWaitOver()) {
     // A prior request is still awaiting a response — e.g. a browser
     // resubmitting the /provision form on refresh. Reject rather than overwrite
     // m_pendingKeyPem, which would silently corrupt whichever response arrives
@@ -214,10 +271,7 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
     // for the first request was discarded because a refresh-triggered second
     // request had already clobbered the pending key).
     ESP_LOGW(TAG,
-             "Tier A: a request is already in flight — ignoring this one "
-             "(retry once the current one grants/denies, or wait %lus for "
-             "it to expire)",
-             (PENDING_TIMEOUT_MS - (now - m_requestSentAtMs)) / 1000);
+             "Tier A: a request is already in flight — ignoring this one");
     return false;
   }
 
@@ -237,8 +291,9 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
     return false;
   }
 
+  m_requestPending = false; // an old one: ResendAfterReconnect() must not use it now
   std::string csrPem;
-  if (!generateKeyAndCsr(m_pendingKeyPem, csrPem)) {
+  if (!generateKeyAndCsr(m_pendingKeyPem, csrPem, m_pendingKeyFingerprint)) {
     m_result = RequestResult::KeyError;
     ESP_LOGE(TAG, "Key/CSR generation failed — aborting provisioning request");
     return false;
@@ -267,20 +322,21 @@ bool TierAProvisioning::GenerateAndRequest(const char *code, const char *role,
     doc["device_label"] = deviceLabel;
   doc["csr"] = csrPem;
 
-  std::string payload;
-  serializeJson(doc, payload);
+  m_requestPayload.clear();
+  serializeJson(doc, m_requestPayload);
+  m_pendingRole = role;
   // Before publishing: the answer can arrive before publish() returns.
+  m_requestStartedAtMs = now;
   m_requestSentAtMs = now;
-  m_requestPending = true;
   m_result = RequestResult::Waiting;
+  m_requestStaged = anonymous; // from here on, another task may act on it
+  m_requestPending = true;
   if (anonymous) {
-    m_stagedPayload = payload;
-    m_requestStaged = true;
     BrokerDiscovery::getInstance().OnDisconnected(); // its task sends it
     return true;
   }
   mqttClient.subscribe(responseTopic.c_str(), 1);
-  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, payload.c_str());
+  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, m_requestPayload.c_str());
   ESP_LOGI(TAG,
            "Tier A provisioning request published for device_id=%s role=%s",
            deviceId.c_str(), role);
@@ -311,13 +367,33 @@ void TierAProvisioning::ServiceAnonymousRequest() {
   std::string responseTopic = TIER_A_RESPONSE_PREFIX + GetOrCreateDeviceId();
   if (mqttClient.isConnected()) { // the normal connection came back meanwhile
     mqttClient.subscribe(responseTopic.c_str(), 1);
-    mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, m_stagedPayload.c_str());
+    mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false,
+                       m_requestPayload.c_str());
   } else {
     mqttClient.beginAnonymousRequest(TIER_A_REQUEST_TOPIC, responseTopic,
-                                     m_stagedPayload);
+                                     m_requestPayload);
+    m_requestPayload.clear(); // the client has its own copy, and sends it again itself
   }
-  m_stagedPayload.clear();
   m_requestStaged = false;
+}
+
+void TierAProvisioning::ResendAfterReconnect() {
+  if (!m_requestPending || m_requestStaged || m_requestPayload.empty() ||
+      GetRequestResult() != RequestResult::Waiting)
+    return;
+  ESP_LOGI(TAG, "Tier A: connected again, sending the same request again");
+  m_requestSentAtMs = millis();
+  std::string responseTopic = TIER_A_RESPONSE_PREFIX + GetOrCreateDeviceId();
+  mqttClient.subscribe(responseTopic.c_str(), 1);
+  mqttClient.publish(TIER_A_REQUEST_TOPIC, 1, false, m_requestPayload.c_str());
+}
+
+void TierAProvisioning::ClearPendingRequest() {
+  m_requestPending = false;
+  m_pendingKeyPem.clear();
+  m_pendingKeyFingerprint.clear();
+  m_pendingRole.clear();
+  m_requestPayload.clear();
 }
 
 void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
@@ -334,33 +410,44 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
     return;
   }
 
+  if (m_pendingKeyPem.empty()) {
+    // No request is waiting — e.g. a second delivery after this device already
+    // finished provisioning. Ignore.
+    ESP_LOGW(TAG, "Tier A: response with no pending request — ignored");
+    return;
+  }
+
+  // Another device can have the same device_id, and then receives our answers and we its
+  // (deployment.md §8, "Which request an answer belongs to"). An older authenticator
+  // doesn't send the fingerprint; the certificate itself is checked below.
+  const char *fingerprint = doc["key_fingerprint"] | "";
+  if (*fingerprint && m_pendingKeyFingerprint != fingerprint) {
+    ESP_LOGW(TAG, "Tier A: response for another key — ignored");
+    return;
+  }
+
   const char *status = doc["status"] | "";
   if (strcmp(status, "granted") != 0) {
     const char *reason = doc["reason"] | "unknown";
     ESP_LOGW(TAG, "Tier A provisioning denied: %s", reason);
-    if (m_requestPending)
-      m_result = strcmp(reason, "invalid_or_expired_code") == 0
-                     ? RequestResult::DeniedCode
-                     : RequestResult::DeniedOther;
-    m_pendingKeyPem.clear();
-    m_requestPending = false;
-    return;
-  }
-
-  if (m_pendingKeyPem.empty()) {
-    // A granted response with no matching pending request — e.g. a duplicate
-    // delivery after this device already finished provisioning. Ignore.
-    ESP_LOGW(TAG, "Tier A: granted response with no pending request — ignored");
-    m_requestPending = false;
+    ClearPendingRequest();
+    m_result = strcmp(reason, "invalid_or_expired_code") == 0
+                   ? RequestResult::DeniedCode
+                   : RequestResult::DeniedOther;
     return;
   }
 
   std::string cert = doc["cert"] | "";
   std::string caCert = doc["ca_cert"] | "";
-  if (cert.empty() || caCert.empty()) {
-    ESP_LOGE(TAG, "Tier A: granted response missing cert/ca_cert — ignored");
+  if (cert.empty() || caCert.empty() || m_pendingRole != (doc["role"] | "")) {
+    ESP_LOGE(TAG, "Tier A: granted response incomplete or for another role");
+    ClearPendingRequest();
     m_result = RequestResult::DeniedOther;
-    m_requestPending = false;
+    return;
+  }
+  // Never replace a working certificate by one that this device can't use.
+  if (certificateKeyFingerprint(cert) != m_pendingKeyFingerprint) {
+    ESP_LOGE(TAG, "Tier A: certificate for another key — ignored");
     return;
   }
 
@@ -378,8 +465,7 @@ void TierAProvisioning::HandleResponse(const char *payload, size_t length) {
   mqttClient.setTlsCerts(cert.c_str(), m_pendingKeyPem.c_str(), caCert.c_str());
   mqttClient.setTLS(true, caCert);
   mqttClient.setServer(mqttClient.getHost(), 8883);
-  m_pendingKeyPem.clear();
-  m_requestPending = false;
+  ClearPendingRequest();
   // Deliberately NOT calling reconnectWithNewSettings() here — this function
   // runs inside the MQTT client's own event-handler task, and
   // esp_mqtt_client_stop()/_destroy() must not be called from that context. See
@@ -399,8 +485,7 @@ void TierAProvisioning::ForgetCredentials() {
     prefs.remove("ca_cert");
     prefs.end();
   }
-  m_pendingKeyPem.clear();
-  m_requestPending = false;
+  ClearPendingRequest();
   m_reconnectPending = false;
   ESP_LOGI(TAG, "Tier A credentials discarded (explicit reset)");
 }

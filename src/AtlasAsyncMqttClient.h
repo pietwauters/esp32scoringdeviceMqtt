@@ -63,13 +63,19 @@ public:
   // certificate the broker refuses (deployment.md §8, §10). Replaces the normal
   // connection: there is no memory for a second one. Until endAnonymousRequest()
   // isConnected() stays false, so nothing else is published or subscribed, and there
-  // is no Last Will. The request is sent once: a repeated code counts as used.
-  // The answer arrives through onMessage(). Neither may run in the MQTT task.
+  // is no Last Will. The same request is sent again on every new connection, because
+  // the answer may have been lost with the previous one (deployment.md §8, "A lost
+  // grant"). The answer arrives through onMessage(). Neither may run in the MQTT task.
   void beginAnonymousRequest(const char *requestTopic,
                              const std::string &responseTopic,
                              const std::string &payload);
   void endAnonymousRequest(); // back to the normal connection
   bool inAnonymousRequest() const { return m_requestOnly; }
+  // millis() when it was last sent, 0 when not yet.
+  unsigned long getAnonymousRequestSentAtMs() const { return m_requestSentAtMs; }
+  // Also true during an anonymous request, unlike isConnected().
+  bool isLinkUp() const { return m_linkUp; }
+  unsigned long getLinkUpSinceMs() const { return m_linkUpSinceMs; }
 
   void setWill(const char *topic, const char *message, int qos = 0,
                bool retain = false);
@@ -120,7 +126,10 @@ private:
 
   bool m_HasBegun = false;
   std::atomic<bool> m_requestOnly{false};
-  bool m_requestSent = false;
+  bool m_requestSent = false; // on the present connection
+  std::atomic<unsigned long> m_requestSentAtMs{0};
+  std::atomic<bool> m_linkUp{false};
+  std::atomic<unsigned long> m_linkUpSinceMs{0};
   std::string m_requestTopic;
   std::string m_responseTopic;
   std::string m_requestPayload;
